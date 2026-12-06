@@ -7050,7 +7050,7 @@ textarea {
 .lyrics-viewer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 1100;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -14757,7 +14757,7 @@ summary:active {
 }
 
 @media (max-width: 700px) {
-  body { background-attachment: scroll; }
+  body { background-attachment: fixed; }
   .glass-panel,
   .topbar,
   .side-dock,

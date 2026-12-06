@@ -484,6 +484,10 @@ function AppContent({ theme, onToggleTheme }) {
   const [shellAccent, setShellAccent] = useState('');
   const isAuthRoute = pathname === '/auth';
 
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   return (
     <AlbumVideoPlayerProvider>
       <ShellAccentContext.Provider value={setShellAccent}>
@@ -914,7 +918,7 @@ function AlbumVideoPlayerProvider({ children }) {
             aria-label="Restaurar player"
             title="Restaurar player"
           >
-            ▶
+            ⤢
           </button>
           <button type="button" onClick={closePlayer} aria-label="Fechar player" title="Fechar">
             ×
