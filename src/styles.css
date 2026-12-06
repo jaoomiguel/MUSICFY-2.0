@@ -11296,6 +11296,7 @@ body {
 
 :root[data-theme="light"] .lyrics-viewer {
   --lyrics-accent: var(--release-accent, var(--artist-accent, var(--primary)));
+  color: var(--text);
   background:
     radial-gradient(
       circle at 12% 0%,
@@ -11313,6 +11314,12 @@ body {
     0 0 28px color-mix(in srgb, var(--lyrics-accent) 14%, transparent);
 }
 
+:root[data-theme="light"] .lyrics-viewer-close {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--lyrics-accent) 24%, var(--line));
+  background: color-mix(in srgb, var(--lyrics-accent) 8%, #fff);
+}
+
 :root[data-theme="light"] .lyrics-viewer-aside {
   background: color-mix(in srgb, var(--lyrics-accent) 8%, rgba(240, 246, 252, 0.78));
   border-right-color: color-mix(in srgb, var(--lyrics-accent) 22%, rgba(30, 48, 69, 0.1));
@@ -11320,7 +11327,28 @@ body {
 
 :root[data-theme="light"] .lyrics-viewer-eyebrow,
 :root[data-theme="light"] .lyrics-viewer-track-info a {
-  color: color-mix(in srgb, var(--lyrics-accent) 85%, #0f172a);
+  color: color-mix(in srgb, var(--lyrics-accent) 45%, #0f172a);
+}
+
+:root[data-theme="light"] .lyrics-viewer-track-info h2,
+:root[data-theme="light"] .lyrics-viewer-header h1 {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .lyrics-viewer-track-info > span,
+:root[data-theme="light"] .lyrics-viewer-modes button:not(.is-active),
+:root[data-theme="light"] .lyrics-column h3 {
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .lyrics-viewer-listen {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--lyrics-accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--lyrics-accent) 14%, #fff);
+}
+
+:root[data-theme="light"] .lyrics-viewer-modes button:hover:not(:disabled) {
+  color: var(--text);
 }
 
 :root[data-theme="light"] .lyrics-viewer-header {
@@ -11333,8 +11361,9 @@ body {
 }
 
 :root[data-theme="light"] .lyrics-viewer-modes button.is-active {
-  background: var(--lyrics-accent);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--lyrics-accent) 24%, #fff);
+  border-color: color-mix(in srgb, var(--lyrics-accent) 45%, var(--line));
+  color: var(--text);
 }
 
 :root[data-theme="light"] .lyrics-column p {
