@@ -847,7 +847,7 @@ function AlbumVideoPlayerProvider({ children }) {
             aria-label="Restaurar player"
             title="Restaurar player"
           >
-            ▶
+            ⤢
           </button>
           <button type="button" onClick={closePlayer} aria-label="Fechar player" title="Fechar">
             ×
