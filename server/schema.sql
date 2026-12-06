@@ -157,6 +157,16 @@ CREATE TABLE IF NOT EXISTS tracks (
   CONSTRAINT fk_tracks_release FOREIGN KEY (release_id) REFERENCES releases(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS track_featured_artists (
+  track_id BIGINT UNSIGNED NOT NULL,
+  artist_id BIGINT UNSIGNED NOT NULL,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (track_id, artist_id),
+  KEY idx_track_featured_artists_artist_id (artist_id),
+  CONSTRAINT fk_track_featured_artists_track FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_track_featured_artists_artist FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS artist_links (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   artist_id BIGINT UNSIGNED NOT NULL,
@@ -255,6 +265,31 @@ CREATE TABLE IF NOT EXISTS review_likes (
   KEY idx_review_likes_user_id (user_id),
   CONSTRAINT fk_review_likes_review FOREIGN KEY (review_id) REFERENCES reviews(id),
   CONSTRAINT fk_review_likes_user FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_comments (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  review_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  comment_text VARCHAR(500) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_review_comments_review_created (review_id, created_at, id),
+  KEY idx_review_comments_user_id (user_id),
+  CONSTRAINT fk_review_comments_review FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE CASCADE,
+  CONSTRAINT fk_review_comments_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS review_comment_likes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  comment_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_review_comment_likes (comment_id, user_id),
+  KEY idx_review_comment_likes_user_id (user_id),
+  CONSTRAINT fk_review_comment_likes_comment FOREIGN KEY (comment_id) REFERENCES review_comments(id) ON DELETE CASCADE,
+  CONSTRAINT fk_review_comment_likes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS playlists (
@@ -360,6 +395,48 @@ CREATE TABLE IF NOT EXISTS direct_messages (
   CONSTRAINT fk_direct_messages_review FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE SET NULL,
   CONSTRAINT fk_direct_messages_release FOREIGN KEY (shared_release_id) REFERENCES releases(id) ON DELETE SET NULL,
   CONSTRAINT fk_direct_messages_track FOREIGN KEY (shared_track_id) REFERENCES tracks(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS message_groups (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(80) NOT NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_message_groups_created_by (created_by),
+  CONSTRAINT fk_message_groups_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS message_group_members (
+  group_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  last_read_message_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (group_id, user_id),
+  KEY idx_message_group_members_user (user_id, group_id),
+  CONSTRAINT fk_message_group_members_group FOREIGN KEY (group_id) REFERENCES message_groups(id) ON DELETE CASCADE,
+  CONSTRAINT fk_message_group_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_messages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  group_id BIGINT UNSIGNED NOT NULL,
+  sender_id BIGINT UNSIGNED NOT NULL,
+  body VARCHAR(2000) NULL,
+  image_asset_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  review_id BIGINT UNSIGNED NULL,
+  shared_release_id BIGINT UNSIGNED NULL,
+  shared_track_id BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_group_messages_group_id (group_id, id),
+  KEY idx_group_messages_sender_id (sender_id, id),
+  CONSTRAINT fk_group_messages_group FOREIGN KEY (group_id) REFERENCES message_groups(id) ON DELETE CASCADE,
+  CONSTRAINT fk_group_messages_sender FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_group_messages_image FOREIGN KEY (image_asset_id) REFERENCES image_assets(id) ON DELETE SET NULL,
+  CONSTRAINT fk_group_messages_review FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE SET NULL,
+  CONSTRAINT fk_group_messages_release FOREIGN KEY (shared_release_id) REFERENCES releases(id) ON DELETE SET NULL,
+  CONSTRAINT fk_group_messages_track FOREIGN KEY (shared_track_id) REFERENCES tracks(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS featured_releases (

@@ -95,6 +95,52 @@ const getReleaseFallbackImage = (release) => (
 
 const getArtistAccentColor = (artist) => artist?.accent_color || '#31b6c5';
 
+const renderTrackTitle = (track) => {
+  const title = String(track?.title || '');
+  const featuredArtists = track?.featured_artists || [];
+  if (!featuredArtists.length) return title;
+
+  const featMatch = title.match(/(\(\s*(?:feat\.?|ft\.?|featuring)\s+)([^)]*)(\))/i);
+  const artistPattern = featuredArtists
+    .map((artist) => artist.name)
+    .filter(Boolean)
+    .sort((first, second) => second.length - first.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  if (!featMatch || !artistPattern.length) {
+    if (/\b(?:feat\.?|ft\.?|featuring)\b/i.test(title)) return title;
+    return (
+      <>
+        {title} <span className="track-title-featured-credit">(feat. {featuredArtists.map((artist, index) => (
+          <span key={artist.id}>
+            {index > 0 ? ', ' : ''}
+            <Link to={`/artists/${artist.id}`} className="track-title-featured-link">{artist.name}</Link>
+          </span>
+        ))})</span>
+      </>
+    );
+  }
+
+  const artistMatcher = new RegExp(`(${artistPattern.join('|')})`, 'gi');
+  const featParts = featMatch[2].split(artistMatcher);
+  const linkedFeat = featParts.map((part, index) => {
+    const artist = featuredArtists.find((item) => item.name.toLocaleLowerCase() === part.toLocaleLowerCase());
+    return artist
+      ? <Link key={`${artist.id}-${index}`} to={`/artists/${artist.id}`} className="track-title-featured-link">{part}</Link>
+      : part;
+  });
+
+  return (
+    <>
+      {title.slice(0, featMatch.index)}
+      {featMatch[1]}
+      <span className="track-title-featured-credit">{linkedFeat}</span>
+      {featMatch[3]}
+      {title.slice(featMatch.index + featMatch[0].length)}
+    </>
+  );
+};
+
 const accentPalette = [
   // Vermelhos & Rosas
   ['Salmão', '#fda4af'], ['Coral', '#fb7185'], ['Rosa claro', '#f472b6'],
@@ -504,6 +550,7 @@ function AlbumVideoPlayerProvider({ children }) {
   const countdownTimerRef = useRef(null);
   const countdownIntervalRef = useRef(null);
   const playerHostRef = useRef(null);
+  const previousPathnameRef = useRef(pathname);
   const [inlineBounds, setInlineBounds] = useState(null);
   const currentTrack = queue[currentIndex] || null;
   const isInline = Boolean(currentTrack && pathname === `/releases/${currentTrack.releaseId}`);
@@ -611,6 +658,10 @@ function AlbumVideoPlayerProvider({ children }) {
     setProgress({ current: 0, duration: 0 });
   }, [clearAutoAdvance]);
 
+  const minimizePlayer = useCallback(() => {
+    if (hasStarted && !isPlayerClosed) setIsMinimized(true);
+  }, [hasStarted, isPlayerClosed]);
+
   useEffect(() => {
     if (!queue.length) return undefined;
     let active = true;
@@ -696,6 +747,13 @@ function AlbumVideoPlayerProvider({ children }) {
   }, [hasStarted]);
 
   useEffect(() => {
+    if (previousPathnameRef.current !== pathname && !isInline && hasStarted && !isPlayerClosed) {
+      setIsMinimized(true);
+    }
+    previousPathnameRef.current = pathname;
+  }, [pathname, isInline, hasStarted, isPlayerClosed]);
+
+  useEffect(() => {
     if (isInline || !currentTrack || !playerRef.current || !window.YT?.PlayerState) return;
     const state = playerRef.current.getPlayerState();
     const { PLAYING, PAUSED, ENDED } = window.YT.PlayerState;
@@ -777,8 +835,9 @@ function AlbumVideoPlayerProvider({ children }) {
   const contextValue = useMemo(() => ({
     registerAlbum,
     selectTrack,
+    minimizePlayer,
     currentTrack,
-  }), [registerAlbum, selectTrack, currentTrack]);
+  }), [registerAlbum, selectTrack, minimizePlayer, currentTrack]);
 
   return (
     <AlbumVideoPlayerContext.Provider value={contextValue}>
@@ -789,6 +848,18 @@ function AlbumVideoPlayerProvider({ children }) {
           style={rootStyle}
         >
           <div className="youtube-global-player-video" ref={playerHostRef} />
+          {showInlinePlayer && (
+            <div className="youtube-global-player-inline-actions">
+              <button
+                type="button"
+                onClick={minimizePlayer}
+                aria-label="Minimizar player"
+                title="Minimizar"
+              >
+                −
+              </button>
+            </div>
+          )}
           {showMiniPlayer && (
             <div className="youtube-global-player-controls">
               <div className="youtube-global-player-toolbar">
@@ -963,6 +1034,113 @@ function Sidebar() {
   );
 }
 
+function InstallAppButton() {
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [isInstalled, setIsInstalled] = useState(() => (
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true
+  ));
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [helpMessage, setHelpMessage] = useState('');
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isHelpOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsHelpOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isHelpOpen]);
+
+  const handleInstall = async () => {
+    if (!installPrompt) {
+      setIsHelpOpen(true);
+      return;
+    }
+
+    const prompt = installPrompt;
+    setInstallPrompt(null);
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setIsInstalled(true);
+      } else {
+        setIsHelpOpen(true);
+      }
+    } catch (error) {
+      console.error('Não foi possível abrir a instalação do app.', error);
+      setHelpMessage('Não foi possível abrir a instalação automática. Use as instruções abaixo para adicionar o site à tela inicial.');
+      setIsHelpOpen(true);
+    }
+  };
+
+  if (isInstalled) return null;
+
+  return (
+    <>
+      <button type="button" className="theme-toggle" onClick={handleInstall} aria-label="Adicionar AeroMusic à tela inicial" title="Adicionar AeroMusic à tela inicial">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="5" y="3" width="14" height="18" rx="2.5" />
+          <path d="M12 7v7m-3-3 3 3 3-3M10 18h4" />
+        </svg>
+      </button>
+      {isHelpOpen && createPortal(
+        <div className="install-help-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setIsHelpOpen(false);
+        }}>
+          <section className="install-help-modal" role="dialog" aria-modal="true" aria-labelledby="install-help-title">
+            <button type="button" className="install-help-close" aria-label="Fechar instruções" onClick={() => setIsHelpOpen(false)}>×</button>
+            <span className="install-help-eyebrow">AeroMusic no seu celular</span>
+            <h2 id="install-help-title">Adicionar à tela inicial</h2>
+            {helpMessage && <p role="status">{helpMessage}</p>}
+            {isIOS ? (
+              <ol>
+                <li>Toque no botão <strong>Compartilhar</strong> do Safari.</li>
+                <li>Escolha <strong>Adicionar à Tela de Início</strong>.</li>
+                <li>Toque em <strong>Adicionar</strong> para concluir.</li>
+              </ol>
+            ) : isAndroid ? (
+              <ol>
+                <li>Abra o menu do navegador (⋮).</li>
+                <li>Toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</li>
+                <li>Confirme para criar o atalho do AeroMusic.</li>
+              </ol>
+            ) : (
+              <ol>
+                <li>Abra o menu do navegador.</li>
+                <li>Escolha <strong>Instalar AeroMusic</strong> ou <strong>Adicionar à tela inicial</strong>.</li>
+              </ol>
+            )}
+            <button type="button" className="install-help-done" onClick={() => setIsHelpOpen(false)}>Entendi</button>
+          </section>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
+
 function Navbar({ theme, onToggleTheme }) {
   const { user, logout } = useAuth();
   const [query, setQuery] = useState('');
@@ -1022,7 +1200,7 @@ function Navbar({ theme, onToggleTheme }) {
   return (
     <header className={`topbar glass-panel${isTopbarHidden ? ' topbar-hidden' : ''}${user?.is_suspended ? ' is-account-suspended' : ''}`}>
       <div className="brand-wrap">
-        <Link to="/" className="brand">MUSICFY</Link>
+        <Link to="/" className="brand">AEROMUSIC</Link>
       </div>
 
       {!user?.is_suspended && (
@@ -1041,6 +1219,7 @@ function Navbar({ theme, onToggleTheme }) {
       )}
 
       <div className="topbar-account">
+        <InstallAppButton />
         <button
           type="button"
           className="theme-toggle"
@@ -1101,12 +1280,17 @@ function NotificationCenter() {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
   const rootRef = useRef(null);
+  const popoverRef = useRef(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isMarkingAllAsRead, setIsMarkingAllAsRead] = useState(false);
+  const [notificationFilter, setNotificationFilter] = useState('all');
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (showLoading = false) => {
+    if (showLoading) setIsLoading(true);
     try {
       const response = await api.get('/notifications');
       setNotifications(response.data.notifications || []);
@@ -1118,14 +1302,25 @@ function NotificationCenter() {
     } catch (requestError) {
       console.error(requestError);
       setError(requestError.response?.data?.error || 'Não foi possível carregar as notificações.');
+    } finally {
+      if (showLoading) setIsLoading(false);
     }
   }, [updateUser]);
 
   useEffect(() => {
     if (!user) return undefined;
-    void loadNotifications();
-    const timer = window.setInterval(() => { void loadNotifications(); }, 60000);
-    return () => window.clearInterval(timer);
+    void loadNotifications(true);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadNotifications();
+    }, 60000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadNotifications();
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [user?.id, loadNotifications]);
 
   useEffect(() => {
@@ -1144,7 +1339,31 @@ function NotificationCenter() {
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const keepPopoverInViewport = () => {
+      const popover = popoverRef.current;
+      if (!popover) return;
+
+      popover.style.removeProperty('--notification-popover-shift');
+      const bounds = popover.getBoundingClientRect();
+      const viewportPadding = 12;
+      const horizontalShift = bounds.left < viewportPadding
+        ? viewportPadding - bounds.left
+        : bounds.right > window.innerWidth - viewportPadding
+          ? window.innerWidth - viewportPadding - bounds.right
+          : 0;
+      popover.style.setProperty('--notification-popover-shift', `${horizontalShift}px`);
+    };
+
+    keepPopoverInViewport();
+    window.addEventListener('resize', keepPopoverInViewport);
+    return () => window.removeEventListener('resize', keepPopoverInViewport);
+  }, [isOpen]);
+
   const markAllAsRead = async () => {
+    if (isMarkingAllAsRead || unreadCount === 0) return;
+    setIsMarkingAllAsRead(true);
     try {
       await api.post('/notifications/read-all');
       setNotifications((current) => current.map((notification) => ({ ...notification, read_status: 1 })));
@@ -1152,6 +1371,8 @@ function NotificationCenter() {
       setError('');
     } catch (requestError) {
       setError(requestError.response?.data?.error || 'Não foi possível marcar as notificações como lidas.');
+    } finally {
+      setIsMarkingAllAsRead(false);
     }
   };
 
@@ -1163,6 +1384,7 @@ function NotificationCenter() {
           item.id === notification.id ? { ...item, read_status: 1 } : item
         )));
         setUnreadCount((count) => Math.max(0, count - 1));
+        setError('');
       } catch (requestError) {
         setError(requestError.response?.data?.error || 'Não foi possível atualizar esta notificação.');
         return;
@@ -1196,6 +1418,10 @@ function NotificationCenter() {
     }
   };
 
+  const visibleNotifications = notificationFilter === 'unread'
+    ? notifications.filter((notification) => !notification.read_status)
+    : notifications;
+
   const getNotificationIcon = (type) => {
     if (type === 'USER_FOLLOW') return '♙';
     if (type === 'REVIEW_LIKE') return '♥';
@@ -1228,22 +1454,42 @@ function NotificationCenter() {
       </button>
 
       {isOpen && (
-        <section className="notification-popover" id="notification-popover" aria-label="Notificações">
+        <section ref={popoverRef} className="notification-popover" id="notification-popover" aria-label="Notificações" aria-busy={isLoading}>
           <header className="notification-popover-header">
             <div>
               <strong>Notificações</strong>
               <small>{unreadCount ? `${unreadCount} não lida${unreadCount === 1 ? '' : 's'}` : 'Tudo em dia'}</small>
             </div>
-            {unreadCount > 0 && (
-              <button type="button" className="notification-mark-all" onClick={markAllAsRead}>
-                Marcar todas como lidas
+            <div className="notification-header-actions">
+              <button type="button" className="notification-refresh" onClick={() => void loadNotifications(true)} aria-label="Atualizar notificações" title="Atualizar" disabled={isLoading}>
+                ↻
               </button>
-            )}
+              {unreadCount > 0 && (
+                <button type="button" className="notification-mark-all" onClick={markAllAsRead} disabled={isMarkingAllAsRead}>
+                  {isMarkingAllAsRead ? 'Salvando…' : 'Marcar todas como lidas'}
+                </button>
+              )}
+            </div>
           </header>
-          {error && <p className="notification-error" role="alert">{error}</p>}
-          {notifications.length ? (
+          <div className="notification-filters" role="group" aria-label="Filtrar notificações">
+            <button type="button" aria-pressed={notificationFilter === 'all'} className={notificationFilter === 'all' ? 'is-selected' : ''} onClick={() => setNotificationFilter('all')}>
+              Todas
+            </button>
+            <button type="button" aria-pressed={notificationFilter === 'unread'} className={notificationFilter === 'unread' ? 'is-selected' : ''} onClick={() => setNotificationFilter('unread')}>
+              Não lidas{unreadCount > 0 ? ` · ${unreadCount}` : ''}
+            </button>
+          </div>
+          {error && (
+            <div className="notification-error" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={() => void loadNotifications(true)}>Tentar novamente</button>
+            </div>
+          )}
+          {isLoading && !notifications.length ? (
+            <p className="notification-empty" role="status">Carregando notificações…</p>
+          ) : visibleNotifications.length ? (
             <div className="notification-list">
-              {notifications.map((notification) => (
+              {visibleNotifications.map((notification) => (
                 <article
                   key={notification.id}
                   className={`notification-item${notification.read_status ? '' : ' is-unread'}`}
@@ -1271,15 +1517,19 @@ function NotificationCenter() {
                   </button>
                   {notification.type === 'PLAYLIST_INVITE' && notification.playlist_invite_status === 'PENDING' && (
                     <div className="notification-invite-actions">
-                      <button type="button" className="notification-invite-accept" onClick={() => void respondToPlaylistInvite(notification, 'accept')}>Sim</button>
-                      <button type="button" className="notification-invite-decline" onClick={() => void respondToPlaylistInvite(notification, 'decline')}>Não</button>
+                      <button type="button" className="notification-invite-accept" onClick={() => void respondToPlaylistInvite(notification, 'accept')}>Aceitar</button>
+                      <button type="button" className="notification-invite-decline" onClick={() => void respondToPlaylistInvite(notification, 'decline')}>Recusar</button>
                     </div>
                   )}
                 </article>
               ))}
             </div>
           ) : !error ? (
-            <p className="notification-empty">Você ainda não tem notificações.</p>
+            <p className="notification-empty">
+              {notificationFilter === 'unread'
+                ? 'Você leu todas as notificações.'
+                : 'Você ainda não tem notificações.'}
+            </p>
           ) : null}
         </section>
       )}
@@ -1339,6 +1589,7 @@ function FeaturedCarousel({ slides, user }) {
       className="home-featured-carousel"
       aria-label="Álbuns em destaque"
       aria-roledescription="carrossel"
+      style={{ '--release-accent': activeSlide.accent_color || activeSlide.artist_accent_color || '#31b6c5' }}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => { pointerStartX.current = null; }}
@@ -1356,7 +1607,6 @@ function FeaturedCarousel({ slides, user }) {
       <article
         className="home-featured-slide"
         key={activeSlide.id}
-        style={{ '--release-accent': activeSlide.accent_color || activeSlide.artist_accent_color || '#31b6c5' }}
       >
         <img
           className="home-featured-banner"
@@ -1470,6 +1720,7 @@ function HomePage() {
   const [followingReviews, setFollowingReviews] = useState([]);
   const [generalReviews, setGeneralReviews] = useState([]);
   const [feedMode, setFeedMode] = useState('following');
+  const [homeSection, setHomeSection] = useState('feed');
   const [featuredSlides, setFeaturedSlides] = useState([]);
   const [recentReleases, setRecentReleases] = useState([]);
   const [feedQuery, setFeedQuery] = useState('');
@@ -1506,6 +1757,16 @@ function HomePage() {
 
     return () => { active = false; };
   }, [user?.id]);
+
+  useEffect(() => {
+    const desktopBreakpoint = window.matchMedia('(min-width: 901px)');
+    const resetHomeSection = (event) => {
+      if (event.matches) setHomeSection('feed');
+    };
+
+    desktopBreakpoint.addEventListener('change', resetHomeSection);
+    return () => desktopBreakpoint.removeEventListener('change', resetHomeSection);
+  }, []);
 
   const handleReviewLikeChange = (reviewId, liked, likeCount) => {
     setFollowingReviews((current) => current.map((review) => (
@@ -1544,14 +1805,19 @@ function HomePage() {
   ));
 
   return (
-    <div className="home-page">
+    <div className={`home-page${homeSection === 'discover' ? ' is-discover-active' : ''}`}>
       <section className="home-feed-column">
         <FeaturedCarousel slides={featuredSlides} user={user} />
         <header className="home-feed-heading">
           <div>
-            <p className="eyebrow">Música compartilhada</p>
-            <h1>Seu feed</h1>
-            <p>{user ? (feedMode === 'following' ? 'Resenhas de quem você segue.' : 'Todas as resenhas da comunidade.') : 'Descubra o que as pessoas estão ouvindo.'}</p>
+            <p className="eyebrow">{homeSection === 'discover' ? 'Descobertas musicais' : 'Música compartilhada'}</p>
+            <h1>{homeSection === 'discover' ? 'Descubra' : 'Seu feed'}</h1>
+            <p>{homeSection === 'discover'
+              ? 'Lançamentos recentes e novidades para ouvir.'
+              : user
+                ? (feedMode === 'following' ? 'Resenhas de quem você segue.' : 'Todas as resenhas da comunidade.')
+                : 'Descubra o que as pessoas estão ouvindo.'}
+            </p>
           </div>
           {/* <Link to={user ? '/social' : '/auth'} className="home-network-link">
             {user ? 'Encontrar pessoas' : 'Entrar'}
@@ -1598,28 +1864,47 @@ function HomePage() {
             </select>
           </div>
 
-          {user && (
-            <div className="home-feed-tabs" role="tablist" aria-label="Tipo de feed">
+          <div
+            className={`home-feed-tabs${user ? ' has-following' : ' is-mobile-only'}`}
+            role="tablist"
+            aria-label="Seções da página inicial"
+          >
+            {user && (
               <button
                 type="button"
                 role="tab"
-                aria-selected={feedMode === 'following'}
-                className={feedMode === 'following' ? 'is-active' : ''}
-                onClick={() => setFeedMode('following')}
+                aria-selected={homeSection === 'feed' && feedMode === 'following'}
+                className={homeSection === 'feed' && feedMode === 'following' ? 'is-active' : ''}
+                onClick={() => {
+                  setFeedMode('following');
+                  setHomeSection('feed');
+                }}
               >
                 Seguindo
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={feedMode === 'general'}
-                className={feedMode === 'general' ? 'is-active' : ''}
-                onClick={() => setFeedMode('general')}
-              >
-                Para você
-              </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={homeSection === 'feed' && (!user || feedMode === 'general')}
+              className={homeSection === 'feed' && (!user || feedMode === 'general') ? 'is-active' : ''}
+              onClick={() => {
+                setFeedMode('general');
+                setHomeSection('feed');
+              }}
+            >
+              Para você
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={`home-discover-tab${homeSection === 'discover' ? ' is-active' : ''}`}
+              aria-selected={homeSection === 'discover'}
+              onClick={() => setHomeSection('discover')}
+            >
+              Descubra
+            </button>
+          </div>
 
           {error && <p className="error-text" role="alert">{error}</p>}
           {isLoading ? (
@@ -1687,6 +1972,7 @@ function HomePage() {
           user={user}
           onChange={(liked, likeCount) => handleReviewLikeChange(review.id, liked, likeCount)}
         />
+        <ReviewComments review={review} user={user} />
         <ShareReviewButton review={review} user={user} />
         {user && Number(user.id) === Number(review.user_id) && (
           <ReviewExtraActions>
@@ -1713,7 +1999,7 @@ function HomePage() {
                 : 'Entre para acompanhar pessoas e guardar os lançamentos que você curte.'}
               </p>
               <Link to={user ? '/social' : '/auth'} className="secondary-btn">
-                {user ? 'Descobrir pessoas' : 'Entrar no Musicfy'}
+                {user ? 'Descobrir pessoas' : 'Entrar no AeroMusic'}
               </Link>
             </div>
           )}
@@ -2208,6 +2494,342 @@ function ReviewLikeButton({ review, user, onChange }) {
   );
 }
 
+function ReviewCommentLikeButton({ comment, user }) {
+  const [liked, setLiked] = useState(Boolean(Number(comment.liked_by_user)));
+  const [likeCount, setLikeCount] = useState(Number(comment.like_count || 0));
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setLiked(Boolean(Number(comment.liked_by_user)));
+    setLikeCount(Number(comment.like_count || 0));
+  }, [comment.id, comment.liked_by_user, comment.like_count]);
+
+  if (!user) {
+    return (
+      <Link
+        to="/auth"
+        className="review-comment-like-btn"
+        aria-label={`Entre para curtir comentário. ${likeCount} curtidas.`}
+      >
+        <span aria-hidden="true">♡</span>
+        <span>{likeCount}</span>
+      </Link>
+    );
+  }
+  if (!isAccountApproved(user)) {
+    return (
+      <button
+        type="button"
+        className="review-comment-like-btn"
+        disabled
+        title="Sua conta precisa ser aprovada para curtir comentários."
+      >
+        <span aria-hidden="true">♡</span>
+        <span>{likeCount}</span>
+      </button>
+    );
+  }
+
+  const toggleLike = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setError('');
+    try {
+      const response = await api.post(`/review-comments/${comment.id}/like`);
+      setLiked(Boolean(response.data.liked));
+      setLikeCount(Number(response.data.like_count || 0));
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || 'Não foi possível curtir este comentário.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <span className="review-comment-like-control">
+      <button
+        type="button"
+        className={`review-comment-like-btn${liked ? ' is-liked' : ''}`}
+        aria-label={`${liked ? 'Descurtir' : 'Curtir'} comentário. ${likeCount} curtidas.`}
+        aria-pressed={liked}
+        disabled={isSaving}
+        onClick={() => void toggleLike()}
+      >
+        <span aria-hidden="true">{liked ? '♥' : '♡'}</span>
+        <span>{likeCount}</span>
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </span>
+  );
+}
+
+function ReviewComments({ review, user }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savingCommentId, setSavingCommentId] = useState(null);
+  const [deletingCommentId, setDeletingCommentId] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [commentActionError, setCommentActionError] = useState({ id: null, message: '' });
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const commentsId = `review-comments-${review.id}`;
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let active = true;
+    setComments([]);
+    setIsLoading(true);
+    setLoadError('');
+    api.get(`/reviews/${review.id}/comments`)
+      .then((response) => {
+        if (active) setComments(response.data.comments || []);
+      })
+      .catch((requestError) => {
+        if (active) setLoadError(requestError.response?.data?.error || 'Não foi possível carregar os comentários.');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen, loadAttempt, review.id]);
+
+  const submitComment = async (event) => {
+    event.preventDefault();
+    const commentText = draft.trim();
+    if (!commentText || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setSubmitError('');
+    try {
+      const response = await api.post(`/reviews/${review.id}/comments`, { comment_text: commentText });
+      setComments((current) => [...current, response.data.comment].slice(-100));
+      setDraft('');
+    } catch (requestError) {
+      setSubmitError(requestError.response?.data?.error || 'Não foi possível publicar o comentário.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const canManageComment = (comment) => Boolean(
+    user
+    && isAccountApproved(user)
+    && (Number(user.id) === Number(comment.user_id) || user.role === 'ADMIN')
+  );
+
+  const startEditingComment = (comment) => {
+    setEditingCommentId(Number(comment.id));
+    setEditDraft(comment.comment_text);
+    setCommentActionError({ id: null, message: '' });
+  };
+
+  const saveComment = async (event, comment) => {
+    event.preventDefault();
+    const commentText = editDraft.trim();
+    if (!commentText || savingCommentId != null) {
+      if (!commentText) setCommentActionError({ id: Number(comment.id), message: 'O comentário não pode ficar vazio.' });
+      return;
+    }
+
+    setSavingCommentId(Number(comment.id));
+    setCommentActionError({ id: null, message: '' });
+    try {
+      const response = await api.put(`/review-comments/${comment.id}`, { comment_text: commentText });
+      setComments((current) => current.map((item) => (
+        Number(item.id) === Number(comment.id)
+          ? { ...item, comment_text: response.data.comment.comment_text }
+          : item
+      )));
+      setEditingCommentId(null);
+      setEditDraft('');
+    } catch (requestError) {
+      setCommentActionError({
+        id: Number(comment.id),
+        message: requestError.response?.data?.error || 'Não foi possível editar este comentário.',
+      });
+    } finally {
+      setSavingCommentId(null);
+    }
+  };
+
+  const deleteComment = async (comment) => {
+    if (!window.confirm('Excluir este comentário? Esta ação não pode ser desfeita.')) return;
+
+    setDeletingCommentId(Number(comment.id));
+    setCommentActionError({ id: null, message: '' });
+    try {
+      await api.delete(`/review-comments/${comment.id}`);
+      setComments((current) => current.filter((item) => Number(item.id) !== Number(comment.id)));
+      if (editingCommentId === Number(comment.id)) {
+        setEditingCommentId(null);
+        setEditDraft('');
+      }
+    } catch (requestError) {
+      setCommentActionError({
+        id: Number(comment.id),
+        message: requestError.response?.data?.error || 'Não foi possível excluir este comentário.',
+      });
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`review-comments-toggle${isOpen ? ' is-open' : ''}`}
+        aria-expanded={isOpen}
+        aria-controls={commentsId}
+        onClick={() => setIsOpen((current) => !current)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 2v-6a7.5 7.5 0 1 1 17-3.5Z" />
+          <path d="M8 11h8M8 14.5h5" />
+        </svg>
+        <span>{isOpen ? 'Ocultar comentários' : 'Comentar'}</span>
+      </button>
+      {isOpen && (
+        <div id={commentsId} className="review-comments-panel">
+          <header className="review-comments-heading">
+            <div>
+              <strong>Comentários</strong>
+              <small>Compartilhe o que você achou desta resenha.</small>
+            </div>
+            <span>{comments.length} {comments.length === 1 ? 'comentário' : 'comentários'}</span>
+          </header>
+          {isLoading ? (
+            <p className="review-comments-status" role="status">Carregando comentários…</p>
+          ) : loadError ? (
+            <div className="review-comments-error">
+              <p role="alert">{loadError}</p>
+              <button type="button" className="review-comments-retry" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+                Tentar novamente
+              </button>
+            </div>
+          ) : comments.length ? (
+            <div className="review-comment-list">
+              {comments.map((comment) => {
+                const isEditingComment = editingCommentId === Number(comment.id);
+                const isDeletingComment = deletingCommentId === Number(comment.id);
+                return (
+                  <article key={comment.id} className="review-comment">
+                    <img
+                      src={comment.avatar_url || imagePlaceholder}
+                      onError={(event) => handleImageError(event, imagePlaceholder)}
+                      alt=""
+                    />
+                    <div>
+                      <header>
+                        <strong>{comment.full_name || comment.username}</strong>
+                        <time dateTime={getDateTimeAttribute(comment.created_at)}>{formatDateTime(comment.created_at)}</time>
+                      </header>
+                      {isEditingComment ? (
+                        <form className="review-comment-edit-form" onSubmit={(event) => void saveComment(event, comment)}>
+                          <textarea
+                            value={editDraft}
+                            onChange={(event) => setEditDraft(event.target.value)}
+                            maxLength={500}
+                            rows={3}
+                            aria-label="Editar comentário"
+                            disabled={savingCommentId === Number(comment.id)}
+                            autoFocus
+                          />
+                          <div>
+                            <button
+                              type="button"
+                              className="review-comment-edit-cancel"
+                              onClick={() => {
+                                setEditingCommentId(null);
+                                setEditDraft('');
+                                setCommentActionError({ id: null, message: '' });
+                              }}
+                              disabled={savingCommentId === Number(comment.id)}
+                            >
+                              Cancelar
+                            </button>
+                            <button type="submit" disabled={savingCommentId === Number(comment.id) || !editDraft.trim()}>
+                              {savingCommentId === Number(comment.id) ? 'Salvando…' : 'Salvar'}
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <p>{comment.comment_text}</p>
+                          {canManageComment(comment) && (
+                            <div className="review-comment-owner-actions">
+                              <button
+                                type="button"
+                                onClick={() => startEditingComment(comment)}
+                                disabled={isDeletingComment}
+                                aria-label="Editar comentário"
+                              >
+                                <EditActionIcon />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="is-danger"
+                                onClick={() => void deleteComment(comment)}
+                                disabled={isDeletingComment}
+                                aria-label="Excluir comentário"
+                              >
+                                <span aria-hidden="true">×</span>
+                                {isDeletingComment ? 'Excluindo…' : 'Excluir'}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {commentActionError.id === Number(comment.id) && commentActionError.message && (
+                        <p className="review-comment-action-error" role="alert">{commentActionError.message}</p>
+                      )}
+                    </div>
+                    <ReviewCommentLikeButton comment={comment} user={user} />
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="review-comments-status">Ainda não há comentários. Seja a primeira pessoa a comentar.</p>
+          )}
+
+          {!user ? (
+            <Link to="/auth" className="review-comments-login">Entre para comentar</Link>
+          ) : !isAccountApproved(user) ? (
+            <p className="review-comments-status">Sua conta aguarda aprovação para poder comentar.</p>
+          ) : (
+            <form className="review-comment-form" onSubmit={submitComment}>
+              <textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                maxLength={500}
+                rows={2}
+                placeholder="Escreva um comentário…"
+                aria-label="Escreva um comentário na resenha"
+                disabled={isLoading || isSubmitting}
+              />
+              {submitError && <p className="review-comments-status review-comment-submit-error" role="alert">{submitError}</p>}
+              <div>
+                <small>{draft.length}/500</small>
+                <button type="submit" className="secondary-btn" disabled={isLoading || isSubmitting || !draft.trim()}>
+                  {isSubmitting ? 'Publicando…' : 'Enviar comentário'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 function ShareActionIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -2337,7 +2959,7 @@ function ShareReviewButton({ review, user }) {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'resenha';
-  const fileName = `musicfy-story-${slugName}.png`;
+  const fileName = `aeromusic-story-${slugName}.png`;
 
   const downloadPng = () => {
     if (!storyBlob) return;
@@ -2368,8 +2990,8 @@ function ShareReviewButton({ review, user }) {
     const file = new File([storyBlob], fileName, { type: 'image/png' });
     const shareData = {
       files: [file],
-      title: review?.release_title || 'Resenha no Musicfy',
-      text: `Confira minha resenha de ${review?.release_title || 'um lançamento'} no Musicfy`,
+      title: review?.release_title || 'Resenha no AeroMusic',
+      text: `Confira minha resenha de ${review?.release_title || 'um lançamento'} no AeroMusic`,
     };
     const shareDataWithLink = { ...shareData, url: shareUrl };
 
@@ -2454,7 +3076,7 @@ function ShareReviewButton({ review, user }) {
             <header className="story-share-header">
               <div>
                 <p className="eyebrow">Compartilhar resenha</p>
-                <h2 id="story-share-title">{review?.release_title || 'Lançamento'} · {review?.artist_name || 'Musicfy'}</h2>
+                <h2 id="story-share-title">{review?.release_title || 'Lançamento'} · {review?.artist_name || 'AeroMusic'}</h2>
               </div>
               <button type="button" className="story-share-close" onClick={() => setIsOpen(false)} aria-label="Fechar janela de compartilhamento">
                 <span aria-hidden="true">×</span>
@@ -2488,7 +3110,7 @@ function ShareReviewButton({ review, user }) {
                 }}
               >
                 <strong>↗ Seguidores (No site)</strong>
-                <small>Envie pelo chat interno do Musicfy</small>
+                <small>Envie pelo chat interno do AeroMusic</small>
               </button>
             </div>
 
@@ -2602,7 +3224,7 @@ function ShareReviewButton({ review, user }) {
                     </p>
                     {!user && (
                       <Link to="/auth" className="primary-btn" onClick={() => setIsOpen(false)}>
-                        Entrar no Musicfy
+                        Entrar no AeroMusic
                       </Link>
                     )}
                   </div>
@@ -3080,9 +3702,24 @@ function ChatPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [conversations, setConversations] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [contactSearch, setContactSearch] = useState('');
   const [contactResults, setContactResults] = useState([]);
+  const [isSearchingContacts, setIsSearchingContacts] = useState(false);
+  const [isContactSearchFocused, setIsContactSearchFocused] = useState(false);
+  const [followedUsers, setFollowedUsers] = useState([]);
+  const [isLoadingFollowedUsers, setIsLoadingFollowedUsers] = useState(false);
+  const [followedUsersError, setFollowedUsersError] = useState('');
   const [activeContact, setActiveContact] = useState(null);
+  const [activeGroupDetails, setActiveGroupDetails] = useState(null);
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [groupNameDraft, setGroupNameDraft] = useState('');
+  const [groupMemberSearch, setGroupMemberSearch] = useState('');
+  const [groupMemberResults, setGroupMemberResults] = useState([]);
+  const [selectedGroupMembers, setSelectedGroupMembers] = useState([]);
+  const [groupCreateError, setGroupCreateError] = useState('');
+  const [isSearchingGroupMembers, setIsSearchingGroupMembers] = useState(false);
+  const [isCreatingGroup, setIsCreatingGroup] = useState(false);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [attachment, setAttachment] = useState(null);
@@ -3097,16 +3734,35 @@ function ChatPage() {
   const [isLoadingReview, setIsLoadingReview] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const messageListRef = useRef(null);
+  const draftInputRef = useRef(null);
+  const contactSearchInputRef = useRef(null);
   const shouldStickToBottom = useRef(true);
-  const activeUserId = searchParams.get('with') || '';
+  const messagesRef = useRef([]);
+  const [newMessageCount, setNewMessageCount] = useState(0);
+  const activeGroupId = searchParams.get('group') || '';
+  const activeUserId = activeGroupId ? '' : searchParams.get('with') || '';
   const shareReviewId = searchParams.get('review') || '';
   const shareReleaseId = searchParams.get('release') || '';
   const shareTrackId = searchParams.get('track') || '';
   const canSendMessages = isAccountApproved(user);
 
+  const updateLoadedMessages = useCallback((nextMessages) => {
+    const previousMessageIds = new Set(messagesRef.current.map((message) => String(message.id)));
+    const incomingCount = nextMessages.filter((message) => (
+      !previousMessageIds.has(String(message.id))
+      && Number(message.sender_id) !== Number(user.id)
+    )).length;
+    if (!shouldStickToBottom.current && incomingCount) {
+      setNewMessageCount((count) => count + incomingCount);
+    }
+    messagesRef.current = nextMessages;
+    setMessages(nextMessages);
+  }, [user.id]);
+
   const refreshConversations = useCallback(async () => {
     const response = await api.get('/messages/conversations');
     setConversations(response.data.conversations || []);
+    setGroups(response.data.groups || []);
     setInboxError('');
   }, []);
 
@@ -3117,6 +3773,7 @@ function ChatPage() {
         const response = await api.get('/messages/conversations');
         if (active) {
           setConversations(response.data.conversations || []);
+          setGroups(response.data.groups || []);
           setInboxError('');
         }
       } catch (error) {
@@ -3137,13 +3794,37 @@ function ChatPage() {
   }, [user?.id]);
 
   useEffect(() => {
+    let active = true;
+    setIsLoadingFollowedUsers(true);
+    setFollowedUsersError('');
+    api.get(`/users/${user.id}/following`)
+      .then((response) => {
+        if (active) setFollowedUsers(response.data || []);
+      })
+      .catch((error) => {
+        if (active) {
+          setFollowedUsers([]);
+          setFollowedUsersError(error.response?.data?.error || 'Não foi possível carregar as sugestões de pessoas.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingFollowedUsers(false);
+      });
+    return () => { active = false; };
+  }, [user.id]);
+
+  useEffect(() => {
     const query = contactSearch.trim();
     if (query.length < 2) {
       setContactResults([]);
+      setIsSearchingContacts(false);
       return undefined;
     }
 
     let active = true;
+    setContactResults([]);
+    setInboxError('');
+    setIsSearchingContacts(true);
     const timer = window.setTimeout(async () => {
       try {
         const response = await api.get('/users', { params: { q: query } });
@@ -3153,6 +3834,8 @@ function ChatPage() {
           setContactResults([]);
           setInboxError(error.response?.data?.error || 'Não foi possível buscar pessoas.');
         }
+      } finally {
+        if (active) setIsSearchingContacts(false);
       }
     }, 250);
     return () => {
@@ -3160,6 +3843,53 @@ function ChatPage() {
       window.clearTimeout(timer);
     };
   }, [contactSearch]);
+
+  useEffect(() => {
+    const query = groupMemberSearch.trim();
+    if (!isCreateGroupOpen) {
+      setGroupMemberResults([]);
+      setIsSearchingGroupMembers(false);
+      return undefined;
+    }
+    if (query.length < 2) {
+      setGroupMemberResults(followedUsers);
+      setIsSearchingGroupMembers(false);
+      return undefined;
+    }
+
+    let active = true;
+    setGroupMemberResults([]);
+    setIsSearchingGroupMembers(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await api.get('/users', { params: { q: query } });
+        if (active) {
+          setGroupMemberResults(response.data || []);
+          setGroupCreateError('');
+        }
+      } catch (error) {
+        if (active) {
+          setGroupMemberResults([]);
+          setGroupCreateError(error.response?.data?.error || 'Não foi possível buscar pessoas.');
+        }
+      } finally {
+        if (active) setIsSearchingGroupMembers(false);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [groupMemberSearch, isCreateGroupOpen, followedUsers]);
+
+  useEffect(() => {
+    if (!isCreateGroupOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setIsCreateGroupOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isCreateGroupOpen]);
 
   useEffect(() => {
     if (!activeUserId) {
@@ -3186,8 +3916,11 @@ function ChatPage() {
   }, [activeUserId, conversations, contactResults]);
 
   useEffect(() => {
-    if (!activeUserId) {
+    if (!activeUserId && !activeGroupId) {
+      messagesRef.current = [];
       setMessages([]);
+      setNewMessageCount(0);
+      setActiveGroupDetails(null);
       setIsLoadingMessages(false);
       return undefined;
     }
@@ -3196,9 +3929,14 @@ function ChatPage() {
     setThreadError('');
     const loadMessages = async () => {
       try {
-        const response = await api.get(`/messages/${activeUserId}`);
+        const response = await api.get(activeGroupId
+          ? `/messages/groups/${activeGroupId}/messages`
+          : `/messages/${activeUserId}`);
         if (!active) return;
-        setMessages(response.data.messages || []);
+        updateLoadedMessages(response.data.messages || []);
+        if (activeGroupId) {
+          setActiveGroupDetails({ ...response.data.group, members: response.data.members || [] });
+        }
         setThreadError('');
       } catch (error) {
         if (active) setThreadError(error.response?.data?.error || 'Não foi possível carregar as mensagens.');
@@ -3207,7 +3945,11 @@ function ChatPage() {
       }
     };
 
+    messagesRef.current = [];
     setMessages([]);
+    setNewMessageCount(0);
+    shouldStickToBottom.current = true;
+    setActiveGroupDetails(null);
     setIsLoadingMessages(true);
     void loadMessages();
     const timer = window.setInterval(() => {
@@ -3217,7 +3959,7 @@ function ChatPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [activeUserId]);
+  }, [activeUserId, activeGroupId, updateLoadedMessages]);
 
   useEffect(() => {
     if (!shareReviewId) {
@@ -3273,19 +4015,97 @@ function ChatPage() {
   }, [messages]);
 
   const selectContact = (contact) => {
+    shouldStickToBottom.current = true;
+    setNewMessageCount(0);
     setActiveContact(contact);
+    setIsContactSearchFocused(false);
     setContactSearch('');
     setContactResults([]);
     setThreadError('');
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('group');
     nextParams.set('with', String(contact.id));
+    setSearchParams(nextParams);
+  };
+
+  const selectGroup = (group) => {
+    shouldStickToBottom.current = true;
+    setNewMessageCount(0);
+    setIsContactSearchFocused(false);
+    setContactSearch('');
+    setContactResults([]);
+    setThreadError('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('with');
+    nextParams.set('group', String(group.id));
     setSearchParams(nextParams);
   };
 
   const closeConversation = () => {
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('with');
+    nextParams.delete('group');
     setSearchParams(nextParams);
+  };
+
+  const toggleGroupMember = (member) => {
+    const alreadySelected = selectedGroupMembers.some((selected) => String(selected.id) === String(member.id));
+    if (alreadySelected) {
+      setSelectedGroupMembers((current) => current.filter((selected) => String(selected.id) !== String(member.id)));
+      setGroupCreateError('');
+      return;
+    }
+    if (selectedGroupMembers.length >= 30) {
+      setGroupCreateError('Um grupo pode ter até 30 pessoas além de você.');
+      return;
+    }
+    setSelectedGroupMembers((current) => [...current, member]);
+    setGroupCreateError('');
+  };
+
+  const createGroup = async (event) => {
+    event.preventDefault();
+    const name = groupNameDraft.trim();
+    if (!name) {
+      setGroupCreateError('Digite um nome para o grupo.');
+      return;
+    }
+    if (!selectedGroupMembers.length) {
+      setGroupCreateError('Selecione pelo menos uma pessoa para criar o grupo.');
+      return;
+    }
+    if (!canSendMessages || isCreatingGroup) return;
+
+    setIsCreatingGroup(true);
+    setGroupCreateError('');
+    let createdGroup;
+    try {
+      const response = await api.post('/messages/groups', {
+        name,
+        member_ids: selectedGroupMembers.map((member) => member.id),
+      });
+      createdGroup = response.data.group;
+    } catch (error) {
+      setGroupCreateError(error.response?.data?.error || 'Não foi possível criar o grupo.');
+      setIsCreatingGroup(false);
+      return;
+    }
+
+    setIsCreatingGroup(false);
+    setGroups((current) => [createdGroup, ...current.filter((group) => String(group.id) !== String(createdGroup.id))]);
+    setIsCreateGroupOpen(false);
+    setGroupNameDraft('');
+    setGroupMemberSearch('');
+    setSelectedGroupMembers([]);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('with');
+    nextParams.set('group', String(createdGroup.id));
+    setSearchParams(nextParams);
+    try {
+      await refreshConversations();
+    } catch (error) {
+      setInboxError(error.response?.data?.error || 'O grupo foi criado, mas não foi possível atualizar a lista.');
+    }
   };
 
   const removeSharedReview = () => {
@@ -3323,13 +4143,15 @@ function ChatPage() {
   const sendMessage = async (event) => {
     event.preventDefault();
     const body = draft.trim();
-    if (!activeUserId || (!body && !attachment && !sharedReview && !sharedMusic) || !canSendMessages || isSending) return;
+    if ((!activeUserId && !activeGroupId) || (!body && !attachment && !sharedReview && !sharedMusic) || !canSendMessages || isSending) return;
 
     setIsSending(true);
     setThreadError('');
     try {
       const imageUrl = attachment ? await uploadImage(attachment.file) : null;
-      await api.post(`/messages/${activeUserId}`, {
+      await api.post(activeGroupId
+        ? `/messages/groups/${activeGroupId}/messages`
+        : `/messages/${activeUserId}`, {
         body,
         image_url: imageUrl,
         review_id: sharedReview?.id || null,
@@ -3349,22 +4171,42 @@ function ChatPage() {
     setIsSending(false);
 
     try {
-      const [messageResponse] = await Promise.all([
-        api.get(`/messages/${activeUserId}`),
-        refreshConversations(),
-      ]);
-      if (String(searchParams.get('with')) === String(activeUserId)) {
-        setMessages(messageResponse.data.messages || []);
+      const messageResponse = await api.get(activeGroupId
+        ? `/messages/groups/${activeGroupId}/messages`
+        : `/messages/${activeUserId}`);
+      if (activeGroupId && String(searchParams.get('group')) === String(activeGroupId)) {
+        setActiveGroupDetails({ ...messageResponse.data.group, members: messageResponse.data.members || [] });
+        updateLoadedMessages(messageResponse.data.messages || []);
+      } else if (activeUserId && String(searchParams.get('with')) === String(activeUserId)) {
+        updateLoadedMessages(messageResponse.data.messages || []);
       }
       setThreadError('');
     } catch (error) {
       setThreadError(error.response?.data?.error || 'A mensagem foi enviada, mas não foi possível atualizar a conversa.');
+      return;
+    }
+
+    try {
+      await refreshConversations();
+    } catch (error) {
+      setInboxError(error.response?.data?.error || 'A mensagem foi enviada, mas não foi possível atualizar a lista de conversas.');
     }
   };
 
-  const selectedContact = activeContact
+  const selectedContact = activeGroupId ? null : (
+    (String(activeContact?.id) === String(activeUserId) ? activeContact : null)
     || conversations.find((contact) => String(contact.id) === String(activeUserId))
-    || contactResults.find((contact) => String(contact.id) === String(activeUserId));
+    || contactResults.find((contact) => String(contact.id) === String(activeUserId))
+  );
+  const selectedGroup = activeGroupId
+    ? (String(activeGroupDetails?.id) === String(activeGroupId)
+      ? activeGroupDetails
+      : groups.find((group) => String(group.id) === String(activeGroupId)))
+    : null;
+  const hasActiveThread = Boolean(selectedContact || selectedGroup);
+  const followedContactSuggestions = followedUsers
+    .filter((person) => !conversations.some((contact) => String(contact.id) === String(person.id)))
+    .slice(0, 5);
 
   return (
     <div className="content-stack chat-page">
@@ -3376,26 +4218,98 @@ function ChatPage() {
         <Link to="/social" className="secondary-btn">Encontrar pessoas</Link>
       </header>
 
-      <section className={`chat-shell glass-panel${selectedContact ? ' has-active-thread' : ''}`} aria-label="Chat privado">
+      <section className={`chat-shell glass-panel${hasActiveThread ? ' has-active-thread' : ''}`} aria-label="Mensagens">
         <aside className="chat-inbox">
           <div className="chat-inbox-heading">
-            <h2>Conversas</h2>
-            <span aria-label={`${conversations.length} conversas`}>{conversations.length}</span>
+            <div className="chat-inbox-title">
+              <h2>Conversas</h2>
+              <span aria-label={`${conversations.length + groups.length} conversas`}>{conversations.length + groups.length}</span>
+            </div>
+            <div className="chat-inbox-actions">
+              <button
+                type="button"
+                className="chat-inbox-refresh"
+                onClick={() => void refreshConversations().catch((error) => setInboxError(error.response?.data?.error || 'Não foi possível atualizar as conversas.'))}
+                aria-label="Atualizar conversas"
+                title="Atualizar"
+              >
+                ↻
+              </button>
+              <button
+                type="button"
+                className="chat-create-group-button"
+                onClick={() => {
+                  setGroupNameDraft('');
+                  setGroupMemberSearch('');
+                  setSelectedGroupMembers([]);
+                  setGroupCreateError('');
+                  setIsCreateGroupOpen(true);
+                }}
+                disabled={!canSendMessages}
+                title={!canSendMessages ? 'Sua conta ainda não pode criar grupos' : 'Criar um grupo'}
+              >
+                + Grupo
+              </button>
+            </div>
           </div>
-          <label className="chat-contact-search">
-            <span className="sr-only">Buscar pessoas para conversar</span>
-            <input
-              type="search"
-              value={contactSearch}
-              onChange={(event) => setContactSearch(event.target.value)}
-              placeholder="Buscar pessoas"
-              maxLength={100}
-            />
-          </label>
-          {inboxError && <p className="chat-inline-error" role="alert">{inboxError}</p>}
+          <div
+            className="chat-contact-search-area"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setIsContactSearchFocused(false);
+            }}
+          >
+            <label className="chat-contact-search">
+              <span className="sr-only">Buscar pessoas para conversar</span>
+              <input
+                ref={contactSearchInputRef}
+                type="search"
+                value={contactSearch}
+                onFocus={() => setIsContactSearchFocused(true)}
+                onChange={(event) => setContactSearch(event.target.value)}
+                placeholder="Buscar nome ou @usuário"
+                maxLength={100}
+              />
+            </label>
+            {isContactSearchFocused && !contactSearch.trim() && (
+              <div className="chat-followed-suggestions" aria-label="Sugestões de pessoas que você segue">
+                <h3>Pessoas que você segue</h3>
+                {followedContactSuggestions.map((contact) => (
+                  <button
+                    type="button"
+                    key={`suggestion-${contact.id}`}
+                    className="chat-contact-option"
+                    onClick={() => selectContact(contact)}
+                  >
+                    <img src={contact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                    <span>
+                      <strong>{contact.full_name || contact.username}</strong>
+                      <small>@{contact.username} · Você segue</small>
+                    </span>
+                  </button>
+                ))}
+                {isLoadingFollowedUsers && <p role="status">Carregando sugestões…</p>}
+                {followedUsersError && <p role="alert">{followedUsersError}</p>}
+                {!isLoadingFollowedUsers && !followedUsersError && !followedContactSuggestions.length && (
+                  <p>Você ainda não segue ninguém.</p>
+                )}
+              </div>
+            )}
+          </div>
+          {inboxError && (
+            <p className="chat-inline-error" role="alert">
+              {inboxError}
+              <button type="button" onClick={() => void refreshConversations().catch((error) => setInboxError(error.response?.data?.error || 'Não foi possível atualizar as conversas.'))}>
+                Tentar novamente
+              </button>
+            </p>
+          )}
           <div className="chat-contact-list">
-            {contactSearch.trim().length >= 2 ? (
-              contactResults.length ? contactResults.map((contact) => (
+            {contactSearch.trim().length === 1 ? (
+              <p className="chat-inbox-empty">Digite pelo menos 2 caracteres para buscar.</p>
+            ) : contactSearch.trim().length >= 2 ? (
+              isSearchingContacts ? (
+                <p className="chat-inbox-empty" role="status">Buscando pessoas…</p>
+              ) : contactResults.length ? contactResults.map((contact) => (
                 <button
                   type="button"
                   key={contact.id}
@@ -3405,7 +4319,7 @@ function ChatPage() {
                   <img src={contact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
                   <span>
                     <strong>{contact.full_name || contact.username}</strong>
-                    <small>@{contact.username} · Nova conversa</small>
+                    <small>@{contact.username}{contact.followed_by_user ? ' · Você segue' : ' · Nova conversa'}</small>
                   </span>
                 </button>
               )) : (
@@ -3415,49 +4329,98 @@ function ChatPage() {
               )
             ) : isLoadingInbox ? (
               <p className="chat-inbox-empty">Carregando conversas…</p>
-            ) : conversations.length ? conversations.map((contact) => {
-              const lastMessagePreview = contact.last_message_body
-                || (contact.last_message_image_id ? 'Imagem ou GIF' : '')
-                || (contact.last_message_review_id ? 'Resenha compartilhada' : 'Nova conversa');
-              return (
-                <button
-                  type="button"
-                  key={contact.id}
-                  className={`chat-contact-option${String(activeUserId) === String(contact.id) ? ' is-active' : ''}`}
-                  onClick={() => selectContact(contact)}
-                >
-                  <img src={contact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
-                  <span>
-                    <strong>{contact.full_name || contact.username}</strong>
-                    <small>
-                      {Number(contact.last_message_is_mine) ? 'Você: ' : ''}
-                      {lastMessagePreview}
-                    </small>
-                  </span>
-                  {Number(contact.unread_count) > 0 && (
-                    <span className="chat-unread-pill">{Number(contact.unread_count) > 99 ? '99+' : contact.unread_count}</span>
-                  )}
-                </button>
-              );
-            }) : (
-              <p className="chat-inbox-empty">Busque alguém para começar uma conversa.</p>
+            ) : groups.length || conversations.length ? (
+              <>
+                {groups.map((group) => {
+                  const lastMessagePreview = group.last_message_body
+                    || (group.last_message_image_id ? 'Imagem ou GIF' : '')
+                    || (group.last_message_review_id ? 'Resenha compartilhada' : '')
+                    || (group.last_message_release_id || group.last_message_track_id ? 'Música compartilhada' : 'Inicie a conversa');
+                  const messageAuthor = Number(group.last_message_is_mine)
+                    ? 'Você: '
+                    : group.last_message_sender_name ? `${group.last_message_sender_name}: ` : '';
+                  return (
+                    <button
+                      type="button"
+                      key={`group-${group.id}`}
+                      className={`chat-contact-option${String(activeGroupId) === String(group.id) ? ' is-active' : ''}`}
+                      onClick={() => selectGroup(group)}
+                    >
+                      <span className="chat-group-avatar" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-7v6m-3-3h6" />
+                        </svg>
+                      </span>
+                      <span>
+                        <strong>{group.name}</strong>
+                        <small>{messageAuthor}{lastMessagePreview}</small>
+                      </span>
+                      {Number(group.unread_count) > 0 && (
+                        <span className="chat-unread-pill">{Number(group.unread_count) > 99 ? '99+' : group.unread_count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+                {conversations.map((contact) => {
+                  const lastMessagePreview = contact.last_message_body
+                    || (contact.last_message_image_id ? 'Imagem ou GIF' : '')
+                    || (contact.last_message_review_id ? 'Resenha compartilhada' : 'Nova conversa');
+                  return (
+                    <button
+                      type="button"
+                      key={`user-${contact.id}`}
+                      className={`chat-contact-option${String(activeUserId) === String(contact.id) ? ' is-active' : ''}`}
+                      onClick={() => selectContact(contact)}
+                    >
+                      <img src={contact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                      <span>
+                        <strong>{contact.full_name || contact.username}</strong>
+                        <small>
+                          {Number(contact.last_message_is_mine) ? 'Você: ' : ''}
+                          {lastMessagePreview}
+                        </small>
+                      </span>
+                      {Number(contact.unread_count) > 0 && (
+                        <span className="chat-unread-pill">{Number(contact.unread_count) > 99 ? '99+' : contact.unread_count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <div className="chat-inbox-empty">
+                <strong>Nenhuma conversa ainda</strong>
+                <span>Busque alguém ou crie um grupo para começar.</span>
+              </div>
             )}
           </div>
         </aside>
 
-        <section className="chat-thread" aria-label={selectedContact ? `Conversa com ${selectedContact.full_name || selectedContact.username}` : 'Conversa'}>
-          {selectedContact ? (
+        <section className="chat-thread" aria-label={selectedGroup ? `Grupo ${selectedGroup.name}` : selectedContact ? `Conversa com ${selectedContact.full_name || selectedContact.username}` : 'Conversa'}>
+          {hasActiveThread ? (
             <>
               <header className="chat-thread-header">
                 <button type="button" className="chat-back-button" onClick={closeConversation} aria-label="Voltar para conversas">
                   ←
                 </button>
-                <img src={selectedContact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                {selectedGroup ? (
+                  <span className="chat-group-avatar is-thread" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-7v6m-3-3h6" />
+                    </svg>
+                  </span>
+                ) : (
+                  <img src={selectedContact.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                )}
                 <span>
-                  <strong>{selectedContact.full_name || selectedContact.username}</strong>
-                  <small>@{selectedContact.username}</small>
+                  <strong>{selectedGroup ? selectedGroup.name : selectedContact.full_name || selectedContact.username}</strong>
+                  <small>
+                    {selectedGroup
+                      ? `${selectedGroup.members?.length || selectedGroup.member_count || 0} participantes`
+                      : `@${selectedContact.username}`}
+                  </small>
                 </span>
-                <Link to={`/profile/${selectedContact.id}`} className="chat-profile-link">Perfil</Link>
+                {!selectedGroup && <Link to={`/profile/${selectedContact.id}`} className="chat-profile-link">Perfil</Link>}
               </header>
 
               <div
@@ -3466,6 +4429,7 @@ function ChatPage() {
                 onScroll={(event) => {
                   const element = event.currentTarget;
                   shouldStickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+                  if (shouldStickToBottom.current) setNewMessageCount(0);
                 }}
                 aria-live="polite"
               >
@@ -3519,8 +4483,8 @@ function ChatPage() {
                           <span>
                             <small>{message.shared_track_id ? 'MÚSICA COMPARTILHADA' : 'ÁLBUM COMPARTILHADO'}</small>
                             <strong>{message.shared_track_title || message.shared_release_title}</strong>
-                            <span>{message.shared_release_artist_name || 'Musicfy'}{message.shared_track_release_title ? ` · ${message.shared_track_release_title}` : ''}</span>
-                            <p>{message.shared_track_duration || 'Clique para abrir no Musicfy'}</p>
+                            <span>{message.shared_release_artist_name || 'AeroMusic'}{message.shared_track_release_title ? ` · ${message.shared_track_release_title}` : ''}</span>
+                            <p>{message.shared_track_duration || 'Clique para abrir no AeroMusic'}</p>
                           </span>
                         </Link>
                       )}
@@ -3532,7 +4496,28 @@ function ChatPage() {
                     <span aria-hidden="true">✦</span>
                     <strong>Comece a conversa</strong>
                     <p>Compartilhe uma descoberta musical ou mande um oi.</p>
+                    {canSendMessages && (
+                      <button type="button" className="secondary-btn" onClick={() => draftInputRef.current?.focus()}>
+                        Escrever primeira mensagem
+                      </button>
+                    )}
                   </div>
+                )}
+                {newMessageCount > 0 && (
+                    <button
+                      type="button"
+                      className="chat-new-messages"
+                      onClick={() => {
+                        shouldStickToBottom.current = true;
+                        setNewMessageCount(0);
+                        messageListRef.current?.scrollTo({
+                          top: messageListRef.current.scrollHeight,
+                          behavior: 'smooth',
+                        });
+                      }}
+                    >
+                      {newMessageCount} nova{newMessageCount === 1 ? '' : 's'} mensagem{newMessageCount === 1 ? '' : 's'} · Ver
+                    </button>
                 )}
               </div>
 
@@ -3587,8 +4572,15 @@ function ChatPage() {
               {canSendMessages ? (
                 <form className="chat-composer" onSubmit={sendMessage}>
                   <textarea
+                    ref={draftInputRef}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}
                     placeholder="Escreva uma mensagem…"
                     maxLength={2000}
                     rows={2}
@@ -3597,7 +4589,7 @@ function ChatPage() {
                   />
                   <div className="chat-composer-footer">
                     <div className="chat-composer-tools">
-                      <label className="chat-attach-button">
+                      <label className="chat-attach-button" aria-label="Anexar imagem ou GIF" title="Anexar imagem ou GIF">
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/gif,image/webp"
@@ -3605,16 +4597,21 @@ function ChatPage() {
                           disabled={isSending}
                         />
                         <span aria-hidden="true">▧</span>
-                        Imagem / GIF
+                        <span className="chat-attach-label">Imagem / GIF</span>
                       </label>
                       <span className="chat-character-count">{draft.length}/2000</span>
                     </div>
                     <button
                       type="submit"
                       className="chat-send-button"
-                      disabled={isSending || isLoadingReview || (!draft.trim() && !attachment && !sharedReview && !sharedMusic)}
+                      aria-label={isSending ? 'Enviando mensagem' : 'Enviar mensagem'}
+                      disabled={isSending || (!draft.trim() && !attachment && !sharedReview && !sharedMusic)}
                     >
-                      {isSending ? 'Enviando…' : 'Enviar'}
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m22 2-7 20-4-9-9-4Z" />
+                        <path d="M22 2 11 13" />
+                      </svg>
+                      <span className="chat-send-label">{isSending ? 'Enviando…' : 'Enviar'}</span>
                     </button>
                   </div>
                 </form>
@@ -3624,6 +4621,7 @@ function ChatPage() {
             </>
           ) : (
             <div className="chat-welcome">
+              {threadError && <p className="chat-thread-error" role="alert">{threadError}</p>}
               <span className="chat-welcome-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M20.5 11.5a8 8 0 0 1-8 8H6l-3 2v-5.5a8 8 0 1 1 17.5-4.5Z" />
@@ -3632,10 +4630,133 @@ function ChatPage() {
               </span>
               <h2>Suas conversas, no seu ritmo</h2>
               <p>Escolha uma conversa ou busque alguém para compartilhar álbuns, músicas, resenhas, imagens e GIFs.</p>
+              <button
+                type="button"
+                className="secondary-btn chat-welcome-action"
+                onClick={() => contactSearchInputRef.current?.focus()}
+              >
+                Nova mensagem
+              </button>
             </div>
           )}
         </section>
       </section>
+      {isCreateGroupOpen && createPortal(
+        <div className="chat-group-modal-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !isCreatingGroup) setIsCreateGroupOpen(false);
+        }}>
+          <form
+            className="chat-group-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chat-group-modal-title"
+            onSubmit={createGroup}
+          >
+            <header className="chat-group-modal-header">
+              <div>
+                <p className="eyebrow">Mensagens em grupo</p>
+                <h2 id="chat-group-modal-title">Criar grupo</h2>
+              </div>
+              <button
+                type="button"
+                className="chat-group-modal-close"
+                aria-label="Fechar criação de grupo"
+                onClick={() => setIsCreateGroupOpen(false)}
+                disabled={isCreatingGroup}
+              >
+                ×
+              </button>
+            </header>
+            <label className="chat-group-field">
+              <span>Nome do grupo</span>
+              <input
+                value={groupNameDraft}
+                onChange={(event) => setGroupNameDraft(event.target.value)}
+                placeholder="Ex.: Fãs de pop"
+                maxLength={80}
+                required
+                autoFocus
+              />
+            </label>
+            <div className="chat-group-member-heading">
+              <strong>Participantes</strong>
+              <small>{selectedGroupMembers.length}/30 selecionados</small>
+            </div>
+            {selectedGroupMembers.length > 0 && (
+              <div className="chat-group-selected-list" aria-label="Pessoas selecionadas">
+                {selectedGroupMembers.map((member) => (
+                  <span className="chat-group-selected-member" key={member.id}>
+                    <span>{member.full_name || member.username}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroupMember(member)}
+                      aria-label={`Remover ${member.full_name || member.username}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <label className="chat-group-field">
+              <span>Buscar pessoas para adicionar</span>
+              <input
+                type="search"
+                value={groupMemberSearch}
+                onChange={(event) => {
+                  setGroupMemberSearch(event.target.value);
+                  setGroupCreateError('');
+                }}
+                placeholder="Buscar nome ou @usuário"
+                maxLength={100}
+              />
+            </label>
+            <div className="chat-group-search-results" aria-live="polite">
+              {isSearchingGroupMembers || (!groupMemberSearch.trim() && isLoadingFollowedUsers) ? (
+                <p role="status">Buscando pessoas…</p>
+              ) : groupMemberResults.length ? (
+                groupMemberResults.map((member) => {
+                  const isSelected = selectedGroupMembers.some((selected) => String(selected.id) === String(member.id));
+                  return (
+                    <button
+                      type="button"
+                      key={member.id}
+                      className={`chat-group-member-option${isSelected ? ' is-selected' : ''}`}
+                      onClick={() => toggleGroupMember(member)}
+                      aria-pressed={isSelected}
+                    >
+                      <img src={member.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                      <span>
+                        <strong>{member.full_name || member.username}</strong>
+                        <small>@{member.username}{member.followed_by_user ? ' · Você segue' : ''}</small>
+                      </span>
+                      <span className="chat-group-member-check" aria-hidden="true">{isSelected ? '✓' : '+'}</span>
+                    </button>
+                  );
+                })
+              ) : groupMemberSearch.trim().length < 2 ? (
+                <p role={followedUsersError ? 'alert' : undefined}>
+                  {followedUsersError || (groupMemberSearch.trim()
+                    ? 'Digite mais um caractere para buscar outras pessoas.'
+                    : 'Você ainda não segue ninguém. Digite um nome ou @usuário para buscar.')}
+                </p>
+              ) : (
+                <p>Nenhuma pessoa encontrada.</p>
+              )}
+            </div>
+            {groupCreateError && <p className="chat-group-create-error" role="alert">{groupCreateError}</p>}
+            <footer className="chat-group-modal-actions">
+              <button type="button" className="secondary-btn" onClick={() => setIsCreateGroupOpen(false)} disabled={isCreatingGroup}>
+                Cancelar
+              </button>
+              <button type="submit" className="chat-send-button" disabled={isCreatingGroup || !groupNameDraft.trim() || !selectedGroupMembers.length}>
+                {isCreatingGroup ? 'Criando…' : 'Criar grupo'}
+              </button>
+            </footer>
+          </form>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
@@ -3949,7 +5070,7 @@ function ArtistCard({ artist }) {
 function ReleaseDetailPage() {
   const { releaseId } = useParams();
   const { user } = useAuth();
-  const { registerAlbum, selectTrack, currentTrack: globalCurrentTrack } = useContext(AlbumVideoPlayerContext);
+  const { registerAlbum, selectTrack, minimizePlayer, currentTrack: globalCurrentTrack } = useContext(AlbumVideoPlayerContext);
   const setShellAccent = useContext(ShellAccentContext);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -4346,6 +5467,7 @@ function ReleaseDetailPage() {
       setOpenLyricsTrackId(null);
       return;
     }
+    minimizePlayer();
     setLyricsDisplayMode(track.lyrics ? 'lyrics' : 'translation');
     setOpenLyricsTrackId(track.id);
   };
@@ -4452,7 +5574,7 @@ function ReleaseDetailPage() {
             {user?.role === 'ADMIN' && (
               <button
                 type="button"
-                className="danger-btn compact-btn"
+                className="secondary-btn"
                 onClick={deleteRelease}
                 disabled={isDeletingRelease}
                 aria-label={`Excluir ${release.title}`}
@@ -4552,7 +5674,7 @@ function ReleaseDetailPage() {
                   <span className="track-number">{track.track_number}</span>
                   <div className="track-main">
                     <div className="track-text-block">
-                      <strong>{track.title}</strong>
+                      <strong>{renderTrackTitle(track)}</strong>
                       <span className="track-duration-row">
                         {Boolean(track.explicit) && (
                           <span className="explicit-tag" aria-label="Conteúdo explícito" title="Conteúdo explícito">
@@ -4719,6 +5841,18 @@ function ReleaseDetailPage() {
                 <Link to={`/artists/${release.artist_id}`} onClick={() => setOpenLyricsTrackId(null)}>
                   {release.artist_name}
                 </Link>
+                {(selectedLyricsTrack.featured_artists || []).length > 0 && (
+                  <span className="lyrics-viewer-featured-artists">
+                    feat. {(selectedLyricsTrack.featured_artists || []).map((artist, index) => (
+                      <span key={artist.id}>
+                        {index > 0 ? ', ' : ''}
+                        <Link to={`/artists/${artist.id}`} onClick={() => setOpenLyricsTrackId(null)}>
+                          {artist.name}
+                        </Link>
+                      </span>
+                    ))}
+                  </span>
+                )}
                 <span>{release.title}</span>
               </div>
               {selectedLyricsTrack.youtube_url && (
@@ -4990,6 +6124,7 @@ function ReleaseDetailPage() {
                   user={user}
                   onChange={(liked, likeCount) => handleReviewLikeChange(review.id, liked, likeCount)}
                 />
+                <ReviewComments review={review} user={user} />
                 <ReviewExtraActions>
                   <ShareReviewButton
                     review={{
@@ -5035,6 +6170,7 @@ function PlaylistPage() {
   const [collaboratorResults, setCollaboratorResults] = useState([]);
   const [isLoadingCollaborators, setIsLoadingCollaborators] = useState(false);
   const [isInvitingCollaborator, setIsInvitingCollaborator] = useState(false);
+  const [removingCollaboratorId, setRemovingCollaboratorId] = useState(null);
   const [collaboratorMessage, setCollaboratorMessage] = useState('');
   const [form, setForm] = useState({ name: '', description: '', cover_url: '', is_public: true });
 
@@ -5140,6 +6276,34 @@ function PlaylistPage() {
       setActionError(requestError.response?.data?.error || 'Não foi possível enviar o convite.');
     } finally {
       setIsInvitingCollaborator(false);
+    }
+  };
+
+  const removeCollaborator = async (person) => {
+    const isPending = String(person.status).toUpperCase() === 'PENDING';
+    const confirmation = isPending
+      ? `Cancelar o convite enviado para @${person.username}?`
+      : `Remover @${person.username} desta playlist? A pessoa perderá o acesso de colaborador.`;
+    if (!window.confirm(confirmation)) return;
+
+    setActionError('');
+    setCollaboratorMessage('');
+    setRemovingCollaboratorId(Number(person.user_id));
+    try {
+      await api.delete(`/playlists/${playlistId}/collaborators/${person.user_id}`);
+    } catch (requestError) {
+      setActionError(requestError.response?.data?.error || 'Não foi possível remover esta pessoa da playlist.');
+      setRemovingCollaboratorId(null);
+      return;
+    }
+    setRemovingCollaboratorId(null);
+    setCollaboratorMessage(isPending
+      ? `Convite para @${person.username} cancelado.`
+      : `@${person.username} foi removido da playlist.`);
+    try {
+      await reloadPlaylist();
+    } catch {
+      setActionError('A pessoa foi removida, mas não foi possível atualizar a playlist. Recarregue a página.');
     }
   };
 
@@ -5268,20 +6432,47 @@ function PlaylistPage() {
               </span>
             </Link>
             {acceptedCollaborators.map((person) => (
-              <Link key={person.id} to={`/profile/${person.user_id}`} className="playlist-collaborator-card">
-                <img src={person.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
-                <span>
-                  <strong>{person.full_name || person.username}</strong>
-                  <small>Colaborador</small>
-                </span>
-              </Link>
+              <div key={person.id} className="playlist-collaborator-entry">
+                <Link to={`/profile/${person.user_id}`} className="playlist-collaborator-card">
+                  <img src={person.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                  <span>
+                    <strong>{person.full_name || person.username}</strong>
+                    <small>Colaborador</small>
+                  </span>
+                </Link>
+                {canManagePlaylist && (
+                  <button
+                    type="button"
+                    className="playlist-collaborator-remove"
+                    onClick={() => void removeCollaborator(person)}
+                    disabled={removingCollaboratorId === Number(person.user_id)}
+                    aria-label={`Remover @${person.username} da playlist`}
+                    title={`Remover @${person.username} da playlist`}
+                  >
+                    {removingCollaboratorId === Number(person.user_id) ? '…' : '×'}
+                  </button>
+                )}
+              </div>
             ))}
           </div>
           {canManagePlaylist && pendingCollaborators.length > 0 && (
             <div className="playlist-pending-invites">
               <span>Convites pendentes</span>
               <div>
-                {pendingCollaborators.map((person) => <small key={person.id}>@{person.username}</small>)}
+                {pendingCollaborators.map((person) => (
+                  <span className="playlist-pending-invite" key={person.id}>
+                    <small>@{person.username}</small>
+                    <button
+                      type="button"
+                      onClick={() => void removeCollaborator(person)}
+                      disabled={removingCollaboratorId === Number(person.user_id)}
+                      aria-label={`Cancelar convite para @${person.username}`}
+                      title={`Cancelar convite para @${person.username}`}
+                    >
+                      {removingCollaboratorId === Number(person.user_id) ? '…' : '×'}
+                    </button>
+                  </span>
+                ))}
               </div>
             </div>
           )}
@@ -5462,6 +6653,7 @@ function ProfilePage() {
   const [showPlaylistCreator, setShowPlaylistCreator] = useState(false);
   const [playlistInviteQuery, setPlaylistInviteQuery] = useState('');
   const [playlistInviteResults, setPlaylistInviteResults] = useState([]);
+  const [playlistInviteSearchError, setPlaylistInviteSearchError] = useState('');
   const [playlistInviteUsers, setPlaylistInviteUsers] = useState([]);
   const [isLoadingPlaylistInvites, setIsLoadingPlaylistInvites] = useState(false);
   const [socialListMode, setSocialListMode] = useState('');
@@ -5539,31 +6731,40 @@ function ProfilePage() {
   useEffect(() => {
     const query = playlistInviteQuery.trim();
     const canSearchPeople = Boolean(profile && user && Number(user.id) === Number(profile.user.id) && isAccountApproved(user));
-    if (!canSearchPeople || query.length < 2) {
+    if (!canSearchPeople || !showPlaylistCreator) {
       setPlaylistInviteResults([]);
       setIsLoadingPlaylistInvites(false);
+      setPlaylistInviteSearchError('');
       return undefined;
     }
 
     let active = true;
+    setPlaylistInviteResults([]);
     setIsLoadingPlaylistInvites(true);
+    setPlaylistInviteSearchError('');
     const timer = window.setTimeout(() => {
-      api.get('/users', { params: { q: query } })
+      const request = query.length >= 2
+        ? api.get('/users', { params: { q: query } })
+        : api.get(`/users/${user.id}/following`);
+      request
         .then((response) => {
           if (active) setPlaylistInviteResults(response.data || []);
         })
-        .catch(() => {
-          if (active) setPlaylistInviteResults([]);
+        .catch((error) => {
+          if (active) {
+            setPlaylistInviteResults([]);
+            setPlaylistInviteSearchError(error.response?.data?.error || 'Não foi possível carregar sugestões de pessoas.');
+          }
         })
         .finally(() => {
           if (active) setIsLoadingPlaylistInvites(false);
         });
-    }, 220);
+    }, query.length >= 2 ? 220 : 0);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [playlistInviteQuery, profile?.user?.id, user?.id]);
+  }, [playlistInviteQuery, profile?.user?.id, showPlaylistCreator, user?.id]);
 
   const saveProfile = async () => {
     setProfileSaveError('');
@@ -5624,6 +6825,7 @@ function ProfilePage() {
       setPlaylistIsPublic(true);
       setPlaylistInviteQuery('');
       setPlaylistInviteResults([]);
+      setPlaylistInviteSearchError('');
       setPlaylistInviteUsers([]);
       setShowPlaylistCreator(false);
       await loadProfile();
@@ -5728,11 +6930,14 @@ function ProfilePage() {
     || normalizeGenre(`${favorite.track_title} ${favorite.release_title} ${favorite.artist_name}`).includes(normalizedFavoriteQuery)
   ));
   const getRelationshipLabel = (person) => {
-    if (person.is_following && person.is_follower) return 'Amigos';
-    if (person.is_following) return 'Seguindo';
+    if ((person.is_following || person.followed_by_user) && person.is_follower) return 'Amigos';
+    if (person.is_following || person.followed_by_user) return 'Você segue';
     if (person.is_follower) return 'Segue você';
     return 'Na comunidade';
   };
+  const visiblePlaylistInviteResults = playlistInviteResults.filter((person) => (
+    !playlistInviteUsers.some((selected) => Number(selected.id) === Number(person.id))
+  ));
 
   return (
     <div className="content-stack profile-page">
@@ -5895,6 +7100,7 @@ function ProfilePage() {
                 value={form.avatar_url}
                 onChange={(value) => setForm({ ...form, avatar_url: value })}
                 placeholder="URL da foto de perfil"
+                cropAspectRatio={1}
                 onImageUpload={uploadImage}
                 onUploadStateChange={(uploading) => setProfileImageUploads((count) => count + (uploading ? 1 : -1))}
               />
@@ -5903,6 +7109,7 @@ function ProfilePage() {
                 value={form.banner_url}
                 onChange={(value) => setForm({ ...form, banner_url: value })}
                 placeholder="URL do banner do perfil"
+                cropAspectRatio={3}
                 onImageUpload={uploadImage}
                 onUploadStateChange={(uploading) => setProfileImageUploads((count) => count + (uploading ? 1 : -1))}
               />
@@ -5980,7 +7187,7 @@ function ProfilePage() {
             <div>
               <h4>Acesso e segurança</h4>
               <p>Confirme sua senha atual para trocar o e-mail ou a senha de login.</p>
-              <p>Contas que entram somente com Google precisam usar “Esqueci a senha” para criar uma senha do Musicfy antes de alterar estes dados.</p>
+              <p>Contas que entram somente com Google precisam usar “Esqueci a senha” para criar uma senha do AeroMusic antes de alterar estes dados.</p>
             </div>
             <div className="profile-account-settings-grid">
               <label className="auth-field">
@@ -6037,7 +7244,7 @@ function ProfilePage() {
         <section className="profile-overview">
           <div className="profile-section-heading">
             <div>
-              <p className="eyebrow">Seu espaço Musicfy</p>
+              <p className="eyebrow">Seu espaço AeroMusic</p>
               <h2>Visão geral</h2>
               <p>Acompanhe sua atividade e volte ao que você curte.</p>
             </div>
@@ -6140,6 +7347,7 @@ function ProfilePage() {
                       <small><time dateTime={getDateTimeAttribute(review.created_at)}>{formatDateTime(review.created_at)}</time></small>
                       <div className="profile-review-actions">
                         <ReviewLikeButton review={review} user={user} />
+                        <ReviewComments review={review} user={user} />
                         <ReviewExtraActions>
                           <ShareReviewButton
                             review={{
@@ -6249,7 +7457,7 @@ function ProfilePage() {
                     <div className="playlist-invite-heading">
                       <div>
                         <strong>Convidar amigos</strong>
-                        <span>Escolha quem vai montar essa playlist com você.</span>
+                        <span>Sugestões de quem você segue. Busque também por nome ou @usuário.</span>
                       </div>
                       {playlistInviteUsers.length > 0 && <small>{playlistInviteUsers.length} selecionado{playlistInviteUsers.length === 1 ? '' : 's'}</small>}
                     </div>
@@ -6272,28 +7480,28 @@ function ProfilePage() {
                         ))}
                       </div>
                     )}
-                    {(isLoadingPlaylistInvites || playlistInviteResults.length > 0) && (
-                      <div className="playlist-invite-results">
-                        {isLoadingPlaylistInvites ? (
-                          <p>Buscando pessoas…</p>
-                        ) : playlistInviteResults
-                          .filter((person) => !playlistInviteUsers.some((selected) => Number(selected.id) === Number(person.id)))
-                          .map((person) => (
-                            <button key={person.id} type="button" className="playlist-invite-result" onClick={() => addPlaylistInvite(person)} aria-pressed={playlistInviteUsers.some((selected) => Number(selected.id) === Number(person.id))}>
-                              <img src={person.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
-                              <span>
-                                <strong>{person.full_name || person.username}</strong>
-                                <small>@{person.username} · {getRelationshipLabel(person)}</small>
-                              </span>
-                              <b aria-hidden="true">+</b>
-                            </button>
-                          ))}
-                        {!isLoadingPlaylistInvites && playlistInviteResults.length > 0 && playlistInviteResults.every((person) => playlistInviteUsers.some((selected) => Number(selected.id) === Number(person.id))) && (
-                          <p>Todas as pessoas encontradas já foram selecionadas.</p>
-                        )}
-                      </div>
-                    )}
-                    {playlistInviteQuery.trim().length === 1 && <small className="playlist-invite-hint">Digite pelo menos 2 caracteres para pesquisar.</small>}
+                    <div className="playlist-invite-results">
+                      {isLoadingPlaylistInvites ? (
+                        <p role="status">Buscando pessoas…</p>
+                      ) : playlistInviteSearchError ? (
+                        <p role="alert">{playlistInviteSearchError}</p>
+                      ) : visiblePlaylistInviteResults.length ? visiblePlaylistInviteResults.map((person) => (
+                        <button key={person.id} type="button" className="playlist-invite-result" onClick={() => addPlaylistInvite(person)} aria-pressed={playlistInviteUsers.some((selected) => Number(selected.id) === Number(person.id))}>
+                          <img src={person.avatar_url || imagePlaceholder} onError={(event) => handleImageError(event, imagePlaceholder)} alt="" />
+                          <span>
+                            <strong>{person.full_name || person.username}</strong>
+                            <small>@{person.username} · {getRelationshipLabel(person)}</small>
+                          </span>
+                          <b aria-hidden="true">+</b>
+                        </button>
+                      ))
+                      : playlistInviteResults.length
+                        ? <p>Todas as pessoas encontradas já foram selecionadas.</p>
+                        : playlistInviteQuery.trim().length >= 2
+                          ? <p>Nenhuma pessoa encontrada. Confira o nome ou @usuário.</p>
+                          : <p>Você ainda não segue ninguém. Busque para encontrar pessoas.</p>}
+                    </div>
+                    {playlistInviteQuery.trim().length === 1 && <small className="playlist-invite-hint">Digite mais um caractere para buscar toda a comunidade. Enquanto isso, veja suas sugestões.</small>}
                   </div>
                   <button type="submit" className="primary-btn" disabled={isCreatingPlaylist}>
                     {isCreatingPlaylist ? 'Criando...' : 'Criar playlist'}
@@ -6508,7 +7716,7 @@ function AuthPage() {
               <circle cx="18" cy="16" r="3" />
             </svg>
           </span>
-          <span><strong>MUSICFY</strong><small>O SOM DA SUA COMUNIDADE</small></span>
+          <span><strong>AEROMUSIC</strong><small>O SOM DA SUA COMUNIDADE</small></span>
         </div>
 
         <div className="auth-intro-copy">
@@ -6583,7 +7791,7 @@ function AuthPage() {
             <p className="auth-registration-note" role="status">{registrationSettingsError}</p>
           )}
           <button className="primary-btn auth-submit" type="submit">
-            {mode === 'login' ? 'Entrar no Musicfy' : 'Criar minha conta'}
+            {mode === 'login' ? 'Entrar no AeroMusic' : 'Criar minha conta'}
             <span aria-hidden="true">→</span>
           </button>
         </form>}
@@ -6597,11 +7805,106 @@ function AuthPage() {
   );
 }
 
-function ImageUploadField({ label, value, onChange, placeholder, hint, onImageUpload, onUploadStateChange }) {
+const getImageCropRect = (image, aspectRatio, zoom, horizontal, vertical) => {
+  const sourceWidth = image.naturalWidth || image.width;
+  const sourceHeight = image.naturalHeight || image.height;
+  let width;
+  let height;
+
+  if (sourceWidth / sourceHeight > aspectRatio) {
+    height = sourceHeight;
+    width = height * aspectRatio;
+  } else {
+    width = sourceWidth;
+    height = width / aspectRatio;
+  }
+
+  width /= zoom;
+  height /= zoom;
+  return {
+    x: (sourceWidth - width) * (horizontal / 100),
+    y: (sourceHeight - height) * (vertical / 100),
+    width,
+    height,
+  };
+};
+
+const drawImageCrop = (image, canvas, aspectRatio, settings, maxSide) => {
+  const width = aspectRatio >= 1 ? maxSide : Math.round(maxSide * aspectRatio);
+  const height = aspectRatio >= 1 ? Math.round(maxSide / aspectRatio) : maxSide;
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return false;
+
+  const rect = getImageCropRect(image, aspectRatio, settings.zoom, settings.horizontal, settings.vertical);
+  context.clearRect(0, 0, width, height);
+  context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, width, height);
+  return true;
+};
+
+function ImageUploadField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  onImageUpload,
+  onUploadStateChange,
+  cropAspectRatio,
+}) {
   const inputRef = useRef(null);
+  const cropImageRef = useRef(null);
+  const cropPreviewRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [pendingCrop, setPendingCrop] = useState(null);
+  const [cropSettings, setCropSettings] = useState({ zoom: 1, horizontal: 50, vertical: 50 });
+  const [isCropImageLoaded, setIsCropImageLoaded] = useState(false);
+  const [cropError, setCropError] = useState('');
+  const aspectRatio = Number(cropAspectRatio);
+  const canCrop = Number.isFinite(aspectRatio) && aspectRatio > 0;
+
+  useEffect(() => {
+    const objectUrl = pendingCrop?.url;
+    return () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [pendingCrop?.url]);
+
+  useEffect(() => {
+    if (!pendingCrop || !isCropImageLoaded || !cropImageRef.current || !cropPreviewRef.current) return;
+    if (!drawImageCrop(cropImageRef.current, cropPreviewRef.current, aspectRatio, cropSettings, 480)) {
+      setCropError('Não foi possível pré-visualizar esta imagem.');
+    }
+  }, [aspectRatio, cropSettings, isCropImageLoaded, pendingCrop]);
+
+  useEffect(() => {
+    if (!pendingCrop) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape' && !isUploading) setPendingCrop(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isUploading, pendingCrop]);
+
+  const uploadSelectedFile = async (file) => {
+    setUploadError('');
+    setIsUploading(true);
+    onUploadStateChange?.(true);
+    try {
+      onChange(await onImageUpload(file));
+      return true;
+    } catch (error) {
+      console.error('Image upload failed:', error);
+      setUploadError(error.response?.data?.error || 'Não foi possível enviar a imagem. Tente novamente.');
+      return false;
+    } finally {
+      setIsUploading(false);
+      onUploadStateChange?.(false);
+    }
+  };
 
   const handleSelectedFile = async (file) => {
     if (!file) return;
@@ -6614,16 +7917,41 @@ function ImageUploadField({ label, value, onChange, placeholder, hint, onImageUp
     }
 
     setUploadError('');
-    setIsUploading(true);
-    onUploadStateChange?.(true);
+    const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
+    if (canCrop && !isGif) {
+      setCropSettings({ zoom: 1, horizontal: 50, vertical: 50 });
+      setIsCropImageLoaded(false);
+      setCropError('');
+      setPendingCrop({ file, url: URL.createObjectURL(file) });
+      return;
+    }
+    await uploadSelectedFile(file);
+  };
+
+  const applyCrop = async () => {
+    const image = cropImageRef.current;
+    if (!pendingCrop || !image || !isCropImageLoaded) return;
+    setCropError('');
+
     try {
-      onChange(await onImageUpload(file));
+      const canvas = document.createElement('canvas');
+      if (!drawImageCrop(image, canvas, aspectRatio, cropSettings, 1600)) {
+        throw new Error('Não foi possível preparar esta imagem.');
+      }
+
+      const mimeType = pendingCrop.file.type === 'image/png'
+        ? 'image/png'
+        : pendingCrop.file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, 0.92));
+      if (!blob) throw new Error('Não foi possível preparar esta imagem.');
+
+      const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+      const baseName = pendingCrop.file.name.replace(/\.[^.]+$/, '') || 'imagem';
+      const croppedFile = new File([blob], `${baseName}-cortada.${extension}`, { type: blob.type });
+      if (await uploadSelectedFile(croppedFile)) setPendingCrop(null);
     } catch (error) {
-      console.error('Image upload failed:', error);
-      setUploadError(error.response?.data?.error || 'Não foi possível enviar a imagem. Tente novamente.');
-    } finally {
-      setIsUploading(false);
-      onUploadStateChange?.(false);
+      console.error('Image crop failed:', error);
+      setCropError(error.message || 'Não foi possível ajustar esta imagem.');
     }
   };
 
@@ -6657,16 +7985,95 @@ function ImageUploadField({ label, value, onChange, placeholder, hint, onImageUp
         </button>
       </div>
       <input ref={inputRef} type="file" accept=".jpg,.jpeg,.png,.gif,.webp" hidden onChange={handleFileChange} />
-      <div className="image-preview">
+      <div className="image-preview" style={{ '--image-preview-ratio': canCrop ? aspectRatio : 1 }}>
         {value ? (
           <img src={value} alt={label} />
         ) : (
           <div className="image-empty-state">Sem imagem</div>
         )}
       </div>
-      <div className="image-drop-hint">{hint || 'Arraste e solte ou use a URL abaixo'}</div>
+      <div className="image-drop-hint">
+        {hint || 'Arraste e solte ou use a URL abaixo'}
+        {canCrop && <span> GIFs são enviados sem recorte para manter a animação.</span>}
+      </div>
       {uploadError && <p className="image-upload-error" role="alert">{uploadError}</p>}
       <input type="url" maxLength={512} value={value} placeholder={placeholder} disabled={isUploading} onChange={(e) => onChange(e.target.value)} />
+      {pendingCrop && createPortal(
+        <div
+          className="image-crop-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isUploading) setPendingCrop(null);
+          }}
+        >
+          <section className="image-crop-dialog" role="dialog" aria-modal="true" aria-label={`Ajustar ${label.toLowerCase()}`}>
+            <header>
+              <div>
+                <p className="eyebrow">Enquadramento</p>
+                <h2>Ajuste a imagem</h2>
+              </div>
+              <button type="button" className="image-crop-close" onClick={() => setPendingCrop(null)} disabled={isUploading} aria-label="Cancelar ajuste">
+                ×
+              </button>
+            </header>
+            <p className="image-crop-help">Escolha a parte da imagem que será exibida e ajuste o zoom.</p>
+            <img
+              ref={cropImageRef}
+              className="image-crop-source"
+              src={pendingCrop.url}
+              alt=""
+              onLoad={() => setIsCropImageLoaded(true)}
+              onError={() => setCropError('Não foi possível abrir esta imagem.')}
+            />
+            <div className="image-crop-preview" style={{ '--crop-aspect-ratio': aspectRatio }}>
+              <canvas ref={cropPreviewRef} aria-label="Prévia do enquadramento" />
+            </div>
+            <label className="image-crop-control">
+              Zoom
+              <input
+                type="range"
+                min="1"
+                max="3"
+                step="0.01"
+                value={cropSettings.zoom}
+                onChange={(event) => setCropSettings((current) => ({ ...current, zoom: Number(event.target.value) }))}
+                disabled={!isCropImageLoaded || isUploading}
+              />
+            </label>
+            <label className="image-crop-control">
+              Horizontal
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={cropSettings.horizontal}
+                onChange={(event) => setCropSettings((current) => ({ ...current, horizontal: Number(event.target.value) }))}
+                disabled={!isCropImageLoaded || isUploading}
+              />
+            </label>
+            <label className="image-crop-control">
+              Vertical
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={cropSettings.vertical}
+                onChange={(event) => setCropSettings((current) => ({ ...current, vertical: Number(event.target.value) }))}
+                disabled={!isCropImageLoaded || isUploading}
+              />
+            </label>
+            {(cropError || uploadError) && <p className="image-crop-error" role="alert">{cropError || uploadError}</p>}
+            <footer>
+              <button type="button" className="secondary-btn" onClick={() => setPendingCrop(null)} disabled={isUploading}>
+                Cancelar
+              </button>
+              <button type="button" className="primary-btn" onClick={() => void applyCrop()} disabled={!isCropImageLoaded || isUploading}>
+                {isUploading ? 'Enviando…' : 'Aplicar e enviar'}
+              </button>
+            </footer>
+          </section>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
@@ -6720,7 +8127,7 @@ function AdminPage() {
     release_date: '',
     genre: '',
     description: '',
-    tracks: [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '' }],
+    tracks: [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '', featured_artist_ids: [], featured_artist_search: '' }],
   });
   const [genreOptions, setGenreOptions] = useState(MUSIC_GENRES);
   const [newGenreName, setNewGenreName] = useState('');
@@ -6849,7 +8256,7 @@ function AdminPage() {
 
   const importMusicBrainzRelease = async (release) => {
     const hasTrackDetails = releaseForm.tracks.some((track) => (
-      track.title || track.youtube_url || track.lyrics || track.translation
+      track.title || track.youtube_url || track.lyrics || track.translation || track.featured_artist_ids?.length
     ));
     if (hasTrackDetails && !window.confirm('Importar esta lista substituirá as faixas preenchidas no formulário. Deseja continuar?')) {
       return;
@@ -6867,6 +8274,8 @@ function AdminPage() {
         youtube_url: '',
         lyrics: '',
         translation: '',
+        featured_artist_ids: [],
+        featured_artist_search: '',
       }));
       const primaryType = release.type === 'EP' || release.type === 'Single' ? release.type : 'Album';
       setReleaseForm((current) => ({
@@ -6923,6 +8332,36 @@ function AdminPage() {
     setReleaseForm((prev) => ({
       ...prev,
       tracks: prev.tracks.map((track, trackIndex) => (trackIndex === index ? { ...track, [field]: value } : track)),
+    }));
+  };
+
+  const addTrackFeaturedArtist = (index, artist) => {
+    setReleaseForm((current) => ({
+      ...current,
+      tracks: current.tracks.map((track, trackIndex) => {
+        if (trackIndex !== index) return track;
+        const artistIds = new Set((track.featured_artist_ids || []).map(String));
+        artistIds.add(String(artist.id));
+        return {
+          ...track,
+          featured_artist_ids: [...artistIds],
+          featured_artist_search: '',
+        };
+      }),
+    }));
+  };
+
+  const removeTrackFeaturedArtist = (index, artistId) => {
+    setReleaseForm((current) => ({
+      ...current,
+      tracks: current.tracks.map((track, trackIndex) => (
+        trackIndex === index
+          ? {
+            ...track,
+            featured_artist_ids: (track.featured_artist_ids || []).filter((id) => String(id) !== String(artistId)),
+          }
+          : track
+      )),
     }));
   };
 
@@ -7059,7 +8498,7 @@ function AdminPage() {
   const addTrackRow = () => {
     setReleaseForm((prev) => ({
       ...prev,
-      tracks: [...prev.tracks, { title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '' }],
+      tracks: [...prev.tracks, { title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '', featured_artist_ids: [], featured_artist_search: '' }],
     }));
   };
 
@@ -7086,7 +8525,7 @@ function AdminPage() {
       release_date: '',
       genre: '',
       description: '',
-      tracks: [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '' }],
+      tracks: [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '', featured_artist_ids: [], featured_artist_search: '' }],
     });
   };
 
@@ -7095,7 +8534,7 @@ function AdminPage() {
     setAdminError('');
 
     const validTracks = releaseForm.tracks
-      .filter((track) => track.title || track.youtube_url || track.lyrics || track.translation)
+      .filter((track) => track.title || track.youtube_url || track.lyrics || track.translation || track.featured_artist_ids?.length)
       .map((track, index) => ({
         title: track.title || `Faixa ${index + 1}`,
         duration: track.duration || '',
@@ -7103,6 +8542,7 @@ function AdminPage() {
         youtube_url: track.youtube_url || '',
         lyrics: track.lyrics || '',
         translation: track.translation || '',
+        featured_artist_ids: (track.featured_artist_ids || []).map(Number),
       }));
 
     const payload = {
@@ -7249,7 +8689,9 @@ function AdminPage() {
       youtube_url: track.youtube_url || '',
       lyrics: track.lyrics || '',
       translation: track.translation || '',
-    })) || [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '' }];
+      featured_artist_ids: (track.featured_artist_ids || track.featured_artists?.map((artist) => artist.id) || []).map(String),
+      featured_artist_search: '',
+    })) || [{ title: '', duration: '3:00', explicit: false, youtube_url: '', lyrics: '', translation: '', featured_artist_ids: [], featured_artist_search: '' }];
 
     setReleaseForm({
       title: detail.data.release.title || '',
@@ -7553,6 +8995,7 @@ function AdminPage() {
               value={artistForm.image_url}
               onChange={(value) => setArtistForm({ ...artistForm, image_url: value })}
               placeholder="https://..."
+              cropAspectRatio={1}
               onImageUpload={uploadImage}
               onUploadStateChange={(uploading) => setArtistImageUploads((count) => count + (uploading ? 1 : -1))}
             />
@@ -7561,6 +9004,7 @@ function AdminPage() {
               value={artistForm.banner_url}
               onChange={(value) => setArtistForm({ ...artistForm, banner_url: value })}
               placeholder="https://..."
+              cropAspectRatio={3}
               hint="JPG, PNG, GIF ou WebP de até 10 MB. Você também pode informar uma URL."
               onImageUpload={uploadImage}
               onUploadStateChange={(uploading) => setArtistImageUploads((count) => count + (uploading ? 1 : -1))}
@@ -7677,6 +9121,7 @@ function AdminPage() {
             value={releaseForm.cover_url}
             onChange={(value) => setReleaseForm({ ...releaseForm, cover_url: value })}
             placeholder="https://..."
+            cropAspectRatio={1}
             onImageUpload={uploadImage}
             onUploadStateChange={setIsReleaseCoverUploading}
           />
@@ -7742,7 +9187,18 @@ function AdminPage() {
               </div>
               <button type="button" className="secondary-btn compact-btn" onClick={addTrackRow}>+ Adicionar faixa</button>
             </div>
-            {releaseForm.tracks.map((track, index) => (
+            {releaseForm.tracks.map((track, index) => {
+              const searchQuery = (track.featured_artist_search || '').trim().toLocaleLowerCase();
+              const selectedArtistIds = new Set((track.featured_artist_ids || []).map(String));
+              const selectedArtists = artistList.filter((artist) => selectedArtistIds.has(String(artist.id)));
+              const matchingArtists = searchQuery
+                ? artistList.filter((artist) => (
+                  String(artist.id) !== String(releaseForm.artist_id)
+                  && !selectedArtistIds.has(String(artist.id))
+                  && artist.name.toLocaleLowerCase().includes(searchQuery)
+                )).slice(0, 8)
+                : [];
+              return (
               <div key={track.id ? `track-${track.id}` : `draft-${index}`} className="track-row track-editor-card glass-panel">
                 <div className="track-editor-card-heading">
                   <span className="track-editor-number">{String(index + 1).padStart(2, '0')}</span>
@@ -7767,8 +9223,51 @@ function AdminPage() {
                 </div>
 
                 <details className="track-editor-details">
-                  <summary>Letra, tradução e link do YouTube</summary>
+                  <summary>Feat, letra, tradução e link do YouTube</summary>
                   <div className="track-editor-extra">
+                    <fieldset className="track-featured-editor">
+                      <legend>Artistas convidados (feat.)</legend>
+                      <input
+                        type="search"
+                        value={track.featured_artist_search || ''}
+                        onChange={(event) => updateTrack(index, 'featured_artist_search', event.target.value)}
+                        placeholder="Buscar artista cadastrado"
+                        aria-label={`Buscar artista feat da faixa ${index + 1}`}
+                      />
+                      {matchingArtists.length > 0 && (
+                        <div className="track-featured-search-results" aria-label="Resultados da busca de artistas">
+                          {matchingArtists.map((artist) => (
+                            <button
+                              key={artist.id}
+                              type="button"
+                              className="track-featured-search-result"
+                              onClick={() => addTrackFeaturedArtist(index, artist)}
+                            >
+                              {artist.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {searchQuery && matchingArtists.length === 0 && (
+                        <small className="track-featured-empty">Nenhum outro artista cadastrado encontrado.</small>
+                      )}
+                      {selectedArtists.length > 0 && (
+                        <div className="track-featured-selected">
+                          {selectedArtists.map((artist) => (
+                            <button
+                              key={artist.id}
+                              type="button"
+                              className="track-featured-chip"
+                              onClick={() => removeTrackFeaturedArtist(index, artist.id)}
+                              aria-label={`Remover ${artist.name} dos feats da faixa`}
+                              title={`Remover ${artist.name}`}
+                            >
+                              {artist.name} <span aria-hidden="true">×</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </fieldset>
                     <input aria-label={`Link do YouTube da faixa ${index + 1}`} value={track.youtube_url} onChange={(e) => updateTrack(index, 'youtube_url', e.target.value)} placeholder="Link do YouTube" />
                     <div className="track-editor-lyrics-actions">
                       <label className="track-editor-language-select">
@@ -7860,7 +9359,8 @@ function AdminPage() {
                   </div>
                 </details>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <button type="submit" className="primary-btn" disabled={isReleaseCoverUploading}>{editingReleaseId ? 'Salvar alterações' : 'Criar lançamento'}</button>
@@ -7971,6 +9471,7 @@ function AdminPage() {
             value={featuredForm.banner_url}
             onChange={(value) => setFeaturedForm({ ...featuredForm, banner_url: value })}
             placeholder="https://..."
+            cropAspectRatio={2.4}
             hint="Escolha uma imagem horizontal ou informe uma URL."
             onImageUpload={uploadImage}
             onUploadStateChange={setIsFeaturedBannerUploading}
