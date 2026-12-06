@@ -438,6 +438,10 @@ function AppContent({ theme, onToggleTheme }) {
   const [shellAccent, setShellAccent] = useState('');
   const isAuthRoute = pathname === '/auth';
 
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   return (
     <AlbumVideoPlayerProvider>
       <ShellAccentContext.Provider value={setShellAccent}>
