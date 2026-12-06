@@ -192,6 +192,76 @@ const saveReleaseArtists = async (releaseId, primaryArtistId, requestedArtistIds
   }
 };
 
+const attachTrackFeaturedArtists = async (tracks) => {
+  if (!Array.isArray(tracks) || !tracks.length) return tracks || [];
+  const trackIds = [...new Set(tracks.map((track) => Number(track.id)).filter(Number.isSafeInteger))];
+  if (!trackIds.length) return tracks;
+
+  const placeholders = trackIds.map(() => '?').join(', ');
+  const rows = await allDb(`
+    SELECT tfa.track_id, tfa.sort_order, a.id, a.name, a.image_url
+    FROM track_featured_artists tfa
+    JOIN artists a ON a.id = tfa.artist_id
+    WHERE tfa.track_id IN (${placeholders})
+    ORDER BY tfa.track_id ASC, tfa.sort_order ASC, a.name ASC
+  `, trackIds);
+
+  const artistsByTrack = new Map();
+  for (const row of rows) {
+    const artistList = artistsByTrack.get(Number(row.track_id)) || [];
+    artistList.push({ id: row.id, name: row.name, image_url: row.image_url });
+    artistsByTrack.set(Number(row.track_id), artistList);
+  }
+
+  return tracks.map((track) => {
+    const featuredArtists = artistsByTrack.get(Number(track.id)) || [];
+    return {
+      ...track,
+      featured_artists: featuredArtists,
+      featured_artist_ids: featuredArtists.map((artist) => artist.id),
+    };
+  });
+};
+
+const validateTrackFeaturedArtists = async (tracks, primaryArtistId) => {
+  for (const track of tracks) {
+    if (!track || typeof track !== 'object' || Array.isArray(track)) {
+      return 'Os dados de uma das faixas são inválidos.';
+    }
+
+    const featuredArtistIds = track.featured_artist_ids ?? [];
+    if (!Array.isArray(featuredArtistIds)) {
+      return 'Os feats de cada faixa devem ser enviados como uma lista de artistas.';
+    }
+
+    for (const value of featuredArtistIds) {
+      const artistId = Number(value);
+      if (!Number.isSafeInteger(artistId) || artistId < 1) {
+        return 'Selecione apenas artistas válidos como feats da faixa.';
+      }
+      if (artistId === Number(primaryArtistId)) continue;
+      if (!await getDb('SELECT id FROM artists WHERE id = ?', [artistId])) {
+        return 'Um dos artistas selecionados como feat não existe no catálogo.';
+      }
+    }
+  }
+  return null;
+};
+
+const saveTrackFeaturedArtists = async (trackId, primaryArtistId, requestedArtistIds = []) => {
+  await runDb('DELETE FROM track_featured_artists WHERE track_id = ?', [trackId]);
+  const uniqueIds = [...new Set(requestedArtistIds
+    .map(Number)
+    .filter((artistId) => Number.isSafeInteger(artistId) && artistId > 0 && artistId !== Number(primaryArtistId)))];
+
+  for (const [index, artistId] of uniqueIds.entries()) {
+    await runDb(
+      'INSERT INTO track_featured_artists (track_id, artist_id, sort_order) VALUES (?, ?, ?)',
+      [trackId, artistId, index]
+    );
+  }
+};
+
 const createNotificationOnConnection = async (connection, userId, type, message, linkUrl, actorUserId = null, playlistCollaboratorId = null) => {
   const [result] = await connection.execute(
     'INSERT INTO notifications (user_id, type, actor_user_id, message, link_url, playlist_collaborator_id) VALUES (?, ?, ?, ?, ?, ?)',
@@ -1808,7 +1878,8 @@ app.get('/api/releases/:id', async (req, res) => {
       trackIds
     );
   }
-  const enrichedTracks = tracks.map((track) => ({
+  const tracksWithFeaturedArtists = await attachTrackFeaturedArtists(tracks);
+  const enrichedTracks = tracksWithFeaturedArtists.map((track) => ({
     ...track,
     texts: trackTexts.filter((text) => text.track_id === track.id),
     links: trackLinks.filter((link) => link.track_id === track.id),
@@ -1871,6 +1942,7 @@ app.post('/api/releases', requireAuth, requireAdmin, async (req, res) => {
   if (!title || !release_type || !release_date) {
     return res.status(400).json({ error: 'Título, tipo e data de lançamento são obrigatórios.' });
   }
+  if (!Array.isArray(tracks)) return res.status(400).json({ error: 'Tracks must be an array.' });
   if (!isValidImageUrl(cover_url)) {
     return res.status(400).json({ error: 'Use uma URL de capa com até 512 caracteres ou carregue um arquivo de imagem.' });
   }
@@ -1912,6 +1984,8 @@ app.post('/api/releases', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Selecione apenas artistas válidos como feats.' });
     }
   }
+  const trackFeaturedArtistsError = await validateTrackFeaturedArtists(tracks, resolvedArtistId);
+  if (trackFeaturedArtistsError) return res.status(400).json({ error: trackFeaturedArtistsError });
 
   const isFuture = isFutureReleaseDate(release_date);
   const release = await runDb(
@@ -1925,6 +1999,7 @@ app.post('/api/releases', requireAuth, requireAdmin, async (req, res) => {
       `INSERT INTO tracks (release_id, title, duration, explicit, youtube_url, lyrics, translation, track_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [release.id, track.title || `Faixa ${index + 1}`, track.duration || null, track.explicit ? 1 : 0, track.youtube_url || '', track.lyrics || '', track.translation || '', index + 1]
     );
+    await saveTrackFeaturedArtists(createdTrack.id, resolvedArtistId, track.featured_artist_ids || []);
     await saveLegacyTrackContent(createdTrack.id, track);
   }
 
@@ -2010,6 +2085,8 @@ app.put('/api/releases/:id', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Selecione apenas artistas válidos como feats.' });
     }
   }
+  const trackFeaturedArtistsError = await validateTrackFeaturedArtists(tracks, resolvedArtistId);
+  if (trackFeaturedArtistsError) return res.status(400).json({ error: trackFeaturedArtistsError });
 
   const isFuture = isFutureReleaseDate(release_date || existingRelease.release_date);
   await runDb(
@@ -2033,6 +2110,7 @@ app.put('/api/releases/:id', requireAuth, requireAdmin, async (req, res) => {
       );
       trackId = createdTrack.id;
     }
+    await saveTrackFeaturedArtists(trackId, resolvedArtistId, track.featured_artist_ids || []);
     await runDb('DELETE FROM track_links WHERE track_id = ? AND platform = ?', [trackId, 'YouTube']);
     await runDb(
       `DELETE FROM track_texts WHERE track_id = ? AND language_code = 'und'`,
@@ -2298,6 +2376,166 @@ app.delete('/api/reviews/:id', requireAuth, async (req, res) => {
   return res.json({ message: 'Review deleted.' });
 });
 
+app.get('/api/reviews/:id/comments', optionalAuth, async (req, res) => {
+  const reviewId = parsePositiveId(req.params.id);
+  if (!reviewId) return res.status(400).json({ error: 'Review ID is invalid.' });
+
+  const review = await getDb(`
+    SELECT rv.id
+    FROM reviews rv
+    JOIN users author ON author.id = rv.user_id
+    WHERE rv.id = ?
+      AND author.is_suspended = 0
+      AND (author.is_approved = 1 OR author.id = ?)
+  `, [reviewId, req.user?.id || 0]);
+  if (!review) return res.status(404).json({ error: 'Review not found.' });
+
+  const comments = await allDb(`
+    SELECT rc.id, rc.review_id, rc.user_id, rc.comment_text, rc.created_at,
+      u.username, u.full_name, u.avatar_url,
+      COALESCE(comment_likes.like_count, 0) AS like_count,
+      (own_like.id IS NOT NULL) AS liked_by_user
+    FROM review_comments rc
+    JOIN users u ON u.id = rc.user_id
+    LEFT JOIN (
+      SELECT comment_id, COUNT(*) AS like_count
+      FROM review_comment_likes
+      GROUP BY comment_id
+    ) comment_likes ON comment_likes.comment_id = rc.id
+    LEFT JOIN review_comment_likes own_like
+      ON own_like.comment_id = rc.id AND own_like.user_id = ?
+    WHERE rc.review_id = ? AND u.is_suspended = 0 AND u.is_approved = 1
+    ORDER BY rc.id DESC
+    LIMIT 100
+  `, [req.user?.id || 0, reviewId]);
+  return res.json({ comments: comments.reverse() });
+});
+
+app.post('/api/reviews/:id/comments', requireAuth, async (req, res) => {
+  const reviewId = parsePositiveId(req.params.id);
+  if (!reviewId) return res.status(400).json({ error: 'Review ID is invalid.' });
+  if (typeof req.body?.comment_text !== 'string') {
+    return res.status(400).json({ error: 'Comment text is required.' });
+  }
+
+  const commentText = req.body.comment_text.trim();
+  if (!commentText || commentText.length > 500) {
+    return res.status(400).json({ error: 'Comments must contain between 1 and 500 characters.' });
+  }
+
+  const review = await getDb(`
+    SELECT rv.id
+    FROM reviews rv
+    JOIN users author ON author.id = rv.user_id
+    WHERE rv.id = ? AND author.is_suspended = 0 AND author.is_approved = 1
+  `, [reviewId]);
+  if (!review) return res.status(404).json({ error: 'Review not found.' });
+
+  const result = await runDb(
+    'INSERT INTO review_comments (review_id, user_id, comment_text) VALUES (?, ?, ?)',
+    [reviewId, req.user.id, commentText]
+  );
+  const comment = await getDb(`
+    SELECT rc.id, rc.review_id, rc.user_id, rc.comment_text, rc.created_at,
+      u.username, u.full_name, u.avatar_url,
+      0 AS like_count, 0 AS liked_by_user
+    FROM review_comments rc
+    JOIN users u ON u.id = rc.user_id
+    WHERE rc.id = ?
+  `, [result.id]);
+  if (!comment) return res.status(404).json({ error: 'Review was removed before the comment could be loaded.' });
+  return res.status(201).json({ comment });
+});
+
+app.put('/api/review-comments/:id', requireAuth, async (req, res) => {
+  const commentId = parsePositiveId(req.params.id);
+  if (!commentId) return res.status(400).json({ error: 'Comment ID is invalid.' });
+  if (typeof req.body?.comment_text !== 'string') {
+    return res.status(400).json({ error: 'Comment text is required.' });
+  }
+
+  const commentText = req.body.comment_text.trim();
+  if (!commentText || commentText.length > 500) {
+    return res.status(400).json({ error: 'Comments must contain between 1 and 500 characters.' });
+  }
+
+  const comment = await getDb('SELECT id, user_id FROM review_comments WHERE id = ?', [commentId]);
+  if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+  if (Number(comment.user_id) !== Number(req.user.id) && req.user.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'You can only edit your own comments.' });
+  }
+
+  await runDb('UPDATE review_comments SET comment_text = ? WHERE id = ?', [commentText, commentId]);
+  return res.json({ comment: { id: commentId, comment_text: commentText } });
+});
+
+app.delete('/api/review-comments/:id', requireAuth, async (req, res) => {
+  const commentId = parsePositiveId(req.params.id);
+  if (!commentId) return res.status(400).json({ error: 'Comment ID is invalid.' });
+
+  const comment = await getDb('SELECT id, user_id FROM review_comments WHERE id = ?', [commentId]);
+  if (!comment) return res.status(404).json({ error: 'Comment not found.' });
+  if (Number(comment.user_id) !== Number(req.user.id) && req.user.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'You can only delete your own comments.' });
+  }
+
+  await runDb('DELETE FROM review_comments WHERE id = ?', [commentId]);
+  return res.json({ message: 'Comment deleted.' });
+});
+
+app.post('/api/review-comments/:id/like', requireAuth, async (req, res) => {
+  const commentId = parsePositiveId(req.params.id);
+  if (!commentId) return res.status(400).json({ error: 'Comment ID is invalid.' });
+
+  const connection = await db.getConnection();
+  let liked;
+  let likeCount;
+  try {
+    await connection.beginTransaction();
+    const [comments] = await connection.execute(
+      'SELECT id FROM review_comments WHERE id = ? FOR UPDATE',
+      [commentId]
+    );
+    if (!comments.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Comment not found.' });
+    }
+
+    const [existingLikes] = await connection.execute(
+      'SELECT id FROM review_comment_likes WHERE comment_id = ? AND user_id = ?',
+      [commentId, req.user.id]
+    );
+    if (existingLikes.length) {
+      await connection.execute('DELETE FROM review_comment_likes WHERE id = ?', [existingLikes[0].id]);
+      liked = false;
+    } else {
+      await connection.execute(
+        'INSERT INTO review_comment_likes (comment_id, user_id) VALUES (?, ?)',
+        [commentId, req.user.id]
+      );
+      liked = true;
+    }
+
+    const [counts] = await connection.execute(
+      'SELECT COUNT(*) AS like_count FROM review_comment_likes WHERE comment_id = ?',
+      [commentId]
+    );
+    likeCount = Number(counts[0]?.like_count || 0);
+    await connection.commit();
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error('Failed to roll back review comment like:', rollbackError);
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
+
+  return res.json({ liked, like_count: likeCount });
+});
+
 app.post('/api/reviews/:id/like', requireAuth, async (req, res) => {
   const review = await getDb(`
     SELECT rv.*, r.title AS release_title
@@ -2329,16 +2567,26 @@ app.post('/api/reviews/:id/like', requireAuth, async (req, res) => {
 });
 
 app.get('/api/messages/unread-count', requireAuth, async (req, res) => {
-  const result = await getDb(
-    'SELECT COUNT(*) AS unread_count FROM direct_messages WHERE recipient_id = ? AND read_at IS NULL',
-    [req.user.id]
-  );
-  return res.json({ unread_count: Number(result.unread_count || 0) });
+  const [directUnread, groupUnread] = await Promise.all([
+    getDb(
+      'SELECT COUNT(*) AS unread_count FROM direct_messages WHERE recipient_id = ? AND read_at IS NULL',
+      [req.user.id]
+    ),
+    getDb(`
+      SELECT COUNT(*) AS unread_count
+      FROM group_messages m
+      JOIN message_group_members member ON member.group_id = m.group_id
+      WHERE member.user_id = ? AND m.sender_id <> ? AND m.id > member.last_read_message_id
+    `, [req.user.id, req.user.id]),
+  ]);
+  return res.json({
+    unread_count: Number(directUnread.unread_count || 0) + Number(groupUnread.unread_count || 0),
+  });
 });
 
 app.get('/api/messages/conversations', requireAuth, async (req, res) => {
   const userId = req.user.id;
-  const conversations = await allDb(`
+  const [conversations, groups] = await Promise.all([allDb(`
     SELECT u.id, u.username, u.full_name, u.avatar_url,
       m.body AS last_message_body, m.image_asset_id AS last_message_image_id,
       m.review_id AS last_message_review_id, m.sender_id AS last_message_sender_id,
@@ -2364,8 +2612,237 @@ app.get('/api/messages/conversations', requireAuth, async (req, res) => {
     WHERE u.is_suspended = 0 AND u.is_approved = 1
     ORDER BY m.id DESC
     LIMIT 100
-  `, [userId, userId, userId, userId, userId]);
-  return res.json({ conversations });
+  `, [userId, userId, userId, userId, userId]), allDb(`
+    SELECT g.id, g.name, g.created_by,
+      m.body AS last_message_body, m.image_asset_id AS last_message_image_id,
+      m.review_id AS last_message_review_id, m.shared_release_id AS last_message_release_id,
+      m.shared_track_id AS last_message_track_id, m.sender_id AS last_message_sender_id,
+      sender.full_name AS last_message_sender_name,
+      m.created_at AS last_message_created_at,
+      (m.sender_id = ?) AS last_message_is_mine,
+      (SELECT COUNT(*) FROM message_group_members participants WHERE participants.group_id = g.id) AS member_count,
+      (
+        SELECT COUNT(*)
+        FROM group_messages unread
+        WHERE unread.group_id = g.id
+          AND unread.sender_id <> ?
+          AND unread.id > member.last_read_message_id
+      ) AS unread_count
+    FROM message_group_members member
+    JOIN message_groups g ON g.id = member.group_id
+    LEFT JOIN (
+      SELECT group_id, MAX(id) AS latest_message_id
+      FROM group_messages
+      GROUP BY group_id
+    ) latest ON latest.group_id = g.id
+    LEFT JOIN group_messages m ON m.id = latest.latest_message_id
+    LEFT JOIN users sender ON sender.id = m.sender_id
+    WHERE member.user_id = ?
+    ORDER BY m.id DESC, g.id DESC
+    LIMIT 100
+  `, [userId, userId, userId])]);
+  return res.json({ conversations, groups });
+});
+
+app.post('/api/messages/groups', requireAuth, async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const memberIds = req.body?.member_ids;
+  if (!name || name.length > 80) {
+    return res.status(400).json({ error: 'O nome do grupo deve ter entre 1 e 80 caracteres.' });
+  }
+  if (!Array.isArray(memberIds) || memberIds.length < 1 || memberIds.length > 30) {
+    return res.status(400).json({ error: 'Selecione de 1 a 30 pessoas para o grupo.' });
+  }
+  const parsedMemberIds = memberIds.map(parsePositiveId);
+  if (parsedMemberIds.some((id) => !id)
+    || parsedMemberIds.some((id) => id === req.user.id)
+    || new Set(parsedMemberIds).size !== parsedMemberIds.length) {
+    return res.status(400).json({ error: 'A lista de pessoas selecionadas é inválida.' });
+  }
+
+  const placeholders = parsedMemberIds.map(() => '?').join(', ');
+  const eligibleMembers = await allDb(`
+    SELECT id FROM users
+    WHERE id IN (${placeholders}) AND is_suspended = 0 AND is_approved = 1
+  `, parsedMemberIds);
+  if (eligibleMembers.length !== parsedMemberIds.length) {
+    return res.status(400).json({ error: 'Uma ou mais pessoas selecionadas não estão disponíveis.' });
+  }
+
+  const connection = await db.getConnection();
+  let groupId;
+  try {
+    await connection.beginTransaction();
+    const [groupResult] = await connection.execute(
+      'INSERT INTO message_groups (name, created_by) VALUES (?, ?)',
+      [name, req.user.id]
+    );
+    groupId = Number(groupResult.insertId);
+    const allMemberIds = [req.user.id, ...parsedMemberIds];
+    const memberValues = allMemberIds.map(() => '(?, ?)').join(', ');
+    await connection.execute(
+      `INSERT INTO message_group_members (group_id, user_id) VALUES ${memberValues}`,
+      allMemberIds.flatMap((userId) => [groupId, userId])
+    );
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+
+  return res.status(201).json({
+    group: {
+      id: groupId,
+      name,
+      created_by: req.user.id,
+      member_count: parsedMemberIds.length + 1,
+    },
+  });
+});
+
+app.get('/api/messages/groups/:groupId/messages', requireAuth, async (req, res) => {
+  const groupId = parsePositiveId(req.params.groupId);
+  if (!groupId) return res.status(400).json({ error: 'ID do grupo inválido.' });
+
+  const group = await getDb(`
+    SELECT g.id, g.name, g.created_by
+    FROM message_groups g
+    JOIN message_group_members member ON member.group_id = g.id
+    WHERE g.id = ? AND member.user_id = ?
+  `, [groupId, req.user.id]);
+  if (!group) return res.status(404).json({ error: 'Grupo não encontrado.' });
+
+  const [members, messages] = await Promise.all([
+    allDb(`
+      SELECT u.id, u.username, u.full_name, u.avatar_url
+      FROM message_group_members member
+      JOIN users u ON u.id = member.user_id
+      WHERE member.group_id = ? AND u.is_suspended = 0 AND u.is_approved = 1
+      ORDER BY member.joined_at, u.id
+    `, [groupId]),
+    allDb(`
+      SELECT m.id, m.group_id, m.sender_id, m.body, m.review_id, m.shared_release_id, m.shared_track_id, m.created_at,
+        CASE WHEN m.image_asset_id IS NULL THEN NULL ELSE CONCAT('/api/images/', m.image_asset_id) END AS image_url,
+        sender.username AS sender_username, sender.full_name AS sender_full_name, sender.avatar_url AS sender_avatar_url,
+        rv.id AS shared_review_id, rv.rating AS shared_review_rating,
+        rv.review_text AS shared_review_text, rv.release_id AS shared_review_release_id,
+        rv_user.username AS shared_review_username, rv_user.full_name AS shared_review_full_name,
+        r.title AS shared_review_release_title, r.cover_url AS shared_review_release_cover,
+        a.name AS shared_review_artist_name, rm.gif_url AS shared_review_gif_url,
+        r.accent_color AS shared_review_release_accent, a.accent_color AS shared_review_artist_accent,
+        sr.title AS shared_release_title, sr.cover_url AS shared_release_cover, sra.name AS shared_release_artist_name,
+        st.title AS shared_track_title, st.duration AS shared_track_duration, str.title AS shared_track_release_title
+      FROM (
+        SELECT id FROM group_messages
+        WHERE group_id = ?
+        ORDER BY id DESC
+        LIMIT 100
+      ) recent
+      JOIN group_messages m ON m.id = recent.id
+      JOIN users sender ON sender.id = m.sender_id
+      LEFT JOIN reviews rv ON rv.id = m.review_id
+      LEFT JOIN users rv_user ON rv_user.id = rv.user_id AND rv_user.is_suspended = 0 AND rv_user.is_approved = 1
+      LEFT JOIN releases r ON r.id = rv.release_id
+      LEFT JOIN artists a ON a.id = r.artist_id
+      LEFT JOIN review_media rm ON rm.review_id = rv.id
+      LEFT JOIN releases sr ON sr.id = m.shared_release_id
+      LEFT JOIN artists sra ON sra.id = sr.artist_id
+      LEFT JOIN tracks st ON st.id = m.shared_track_id
+      LEFT JOIN releases str ON str.id = st.release_id
+      ORDER BY m.id ASC
+    `, [groupId]),
+  ]);
+
+  const latestMessage = messages[messages.length - 1];
+  if (latestMessage) {
+    await runDb(`
+      UPDATE message_group_members
+      SET last_read_message_id = GREATEST(last_read_message_id, ?)
+      WHERE group_id = ? AND user_id = ?
+    `, [latestMessage.id, groupId, req.user.id]);
+  }
+
+  return res.json({ group, members, messages });
+});
+
+app.post('/api/messages/groups/:groupId/messages', requireAuth, async (req, res) => {
+  const groupId = parsePositiveId(req.params.groupId);
+  if (!groupId) return res.status(400).json({ error: 'ID do grupo inválido.' });
+  const membership = await getDb(
+    'SELECT group_id FROM message_group_members WHERE group_id = ? AND user_id = ?',
+    [groupId, req.user.id]
+  );
+  if (!membership) return res.status(404).json({ error: 'Grupo não encontrado.' });
+
+  const rawBody = req.body?.body ?? '';
+  if (typeof rawBody !== 'string') return res.status(400).json({ error: 'O texto da mensagem deve ser válido.' });
+  const body = rawBody.trim();
+  if (body.length > 2000) return res.status(400).json({ error: 'As mensagens podem ter no máximo 2000 caracteres.' });
+
+  const imageUrl = req.body?.image_url;
+  let imageAssetId = null;
+  if (imageUrl != null && imageUrl !== '') {
+    if (typeof imageUrl !== 'string') return res.status(400).json({ error: 'A imagem da mensagem é inválida.' });
+    let imagePath;
+    try {
+      const parsedImageUrl = new URL(imageUrl, 'http://musicfy.local');
+      if (!['http:', 'https:'].includes(parsedImageUrl.protocol)) {
+        return res.status(400).json({ error: 'A imagem da mensagem é inválida.' });
+      }
+      imagePath = parsedImageUrl.pathname;
+    } catch {
+      return res.status(400).json({ error: 'A imagem da mensagem é inválida.' });
+    }
+
+    imageAssetId = imagePath.match(/^\/api\/images\/([a-f\d]{32})$/i)?.[1] || null;
+    if (!imageAssetId) return res.status(400).json({ error: 'Envie a imagem antes de anexá-la.' });
+    const imageAsset = await getDb('SELECT id FROM image_assets WHERE id = ?', [imageAssetId]);
+    if (!imageAsset) return res.status(404).json({ error: 'Imagem não encontrada.' });
+  }
+
+  const reviewId = req.body?.review_id == null || req.body.review_id === ''
+    ? null
+    : parsePositiveId(req.body.review_id);
+  if (req.body?.review_id != null && req.body.review_id !== '' && !reviewId) {
+    return res.status(400).json({ error: 'ID da resenha inválido.' });
+  }
+  if (reviewId) {
+    const review = await getDb(`
+      SELECT rv.id FROM reviews rv
+      JOIN users u ON u.id = rv.user_id
+      WHERE rv.id = ? AND u.is_suspended = 0 AND u.is_approved = 1
+    `, [reviewId]);
+    if (!review) return res.status(404).json({ error: 'Resenha não encontrada.' });
+  }
+
+  const sharedReleaseId = req.body?.shared_release_id == null || req.body.shared_release_id === ''
+    ? null
+    : parsePositiveId(req.body.shared_release_id);
+  const sharedTrackId = req.body?.shared_track_id == null || req.body.shared_track_id === ''
+    ? null
+    : parsePositiveId(req.body.shared_track_id);
+  if ((req.body?.shared_release_id != null && req.body.shared_release_id !== '' && !sharedReleaseId)
+    || (req.body?.shared_track_id != null && req.body.shared_track_id !== '' && !sharedTrackId)) {
+    return res.status(400).json({ error: 'O álbum ou música compartilhado é inválido.' });
+  }
+  if (sharedReleaseId && !await getDb('SELECT id FROM releases WHERE id = ?', [sharedReleaseId])) {
+    return res.status(404).json({ error: 'Álbum não encontrado.' });
+  }
+  if (sharedTrackId && !await getDb('SELECT id FROM tracks WHERE id = ?', [sharedTrackId])) {
+    return res.status(404).json({ error: 'Música não encontrada.' });
+  }
+  if (!body && !imageAssetId && !reviewId && !sharedReleaseId && !sharedTrackId) {
+    return res.status(400).json({ error: 'Escreva uma mensagem ou anexe uma imagem ou resenha.' });
+  }
+
+  const result = await runDb(`
+    INSERT INTO group_messages
+      (group_id, sender_id, body, image_asset_id, review_id, shared_release_id, shared_track_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `, [groupId, req.user.id, body || null, imageAssetId, reviewId, sharedReleaseId, sharedTrackId]);
+  return res.status(201).json({ message_id: result.id });
 });
 
 app.get('/api/messages/:userId', requireAuth, async (req, res) => {
@@ -2617,11 +3094,15 @@ app.post('/api/notifications/read-all', requireAuth, async (req, res) => {
 });
 
 app.get('/api/users', requireAuth, async (req, res) => {
-  const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (query.length > 100) return res.status(400).json({ error: 'A busca deve ter no máximo 100 caracteres.' });
-  if (query.length === 1) return res.status(400).json({ error: 'Digite pelo menos 2 caracteres para buscar pessoas.' });
+  const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (rawQuery.length > 100) return res.status(400).json({ error: 'A busca deve ter no máximo 100 caracteres.' });
+  const query = rawQuery.replace(/^@+/, '').trim();
+  if (query.length === 1 && !rawQuery.startsWith('@')) {
+    return res.status(400).json({ error: 'Digite pelo menos 2 caracteres para buscar pessoas.' });
+  }
 
   const pattern = `%${query}%`;
+  const prefixPattern = `${query}%`;
   const users = await allDb(`
     SELECT u.id, u.username, u.full_name, u.avatar_url, u.bio,
       (SELECT COUNT(*) FROM user_follows f WHERE f.followed_id = u.id) AS follower_count,
@@ -2652,7 +3133,15 @@ app.get('/api/users', requireAuth, async (req, res) => {
       AND u.is_suspended = 0
       AND u.is_approved = 1
       AND (? = '' OR u.username LIKE ? OR u.full_name LIKE ?)
-    ORDER BY relationship_priority ASC, u.created_at DESC, u.id DESC
+    ORDER BY CASE
+        WHEN LOWER(u.username) = LOWER(?) THEN 0
+        WHEN LOWER(u.full_name) = LOWER(?) THEN 1
+        WHEN LOWER(u.username) LIKE LOWER(?) THEN 2
+        WHEN LOWER(u.full_name) LIKE LOWER(?) THEN 3
+        ELSE 4
+      END ASC,
+      relationship_priority ASC,
+      u.created_at DESC, u.id DESC
     LIMIT 30
   `, [
     req.user.id,
@@ -2666,6 +3155,10 @@ app.get('/api/users', requireAuth, async (req, res) => {
     query,
     pattern,
     pattern,
+    query,
+    query,
+    prefixPattern,
+    prefixPattern,
   ]);
 
   return res.json(users);
@@ -3235,9 +3728,9 @@ app.get('/api/playlists/:playlistId', optionalAuth, async (req, res) => {
     JOIN users u ON u.id = pc.user_id
     LEFT JOIN users inviter ON inviter.id = pc.invited_by_user_id
     WHERE pc.playlist_id = ?
-      AND (UPPER(pc.status) = 'ACCEPTED' OR (? = 1 AND ? = ?))
+      AND (UPPER(pc.status) = 'ACCEPTED' OR ? = 1)
     ORDER BY pc.status ASC, pc.created_at ASC, pc.id ASC
-  `, [playlistId, access?.is_owner ? 1 : 0, access?.is_owner ? playlist.user_id : 0, playlist.user_id]);
+  `, [playlistId, access?.is_owner ? 1 : 0]);
 
   const tracks = await allDb(`
     SELECT pt.track_id, pt.sort_order, t.title AS track_title, t.duration, t.explicit,
@@ -3407,6 +3900,50 @@ app.post('/api/playlists/:playlistId/collaborators', requireAuth, async (req, re
   return res.status(201).json({ message: 'Invitation sent.', collaboratorId });
 });
 
+app.delete('/api/playlists/:playlistId/collaborators/:userId', requireAuth, async (req, res) => {
+  const playlistId = parsePositiveId(req.params.playlistId);
+  const collaboratorUserId = parsePositiveId(req.params.userId);
+  if (!playlistId || !collaboratorUserId) {
+    return res.status(400).json({ error: 'Playlist and user are required.' });
+  }
+
+  const access = await getPlaylistAccess(playlistId, req.user.id);
+  if (!access?.is_owner) return res.status(404).json({ error: 'Playlist not found.' });
+  if (collaboratorUserId === Number(access.user_id)) {
+    return res.status(400).json({ error: 'The playlist owner cannot be removed.' });
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [collaborators] = await connection.execute(
+      'SELECT id FROM playlist_collaborators WHERE playlist_id = ? AND user_id = ? FOR UPDATE',
+      [playlistId, collaboratorUserId]
+    );
+    if (!collaborators.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Collaborator not found.' });
+    }
+
+    await connection.execute(
+      'DELETE FROM notifications WHERE playlist_collaborator_id = ? AND user_id = ?',
+      [collaborators[0].id, collaboratorUserId]
+    );
+    await connection.execute(
+      'DELETE FROM playlist_collaborators WHERE id = ? AND playlist_id = ? AND user_id = ?',
+      [collaborators[0].id, playlistId, collaboratorUserId]
+    );
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+
+  return res.json({ message: 'Collaborator removed.' });
+});
+
 app.put('/api/playlists/:playlistId', requireAuth, async (req, res) => {
   const playlistId = parsePositiveId(req.params.playlistId);
   if (!playlistId) return res.status(400).json({ error: 'Invalid playlist ID.' });
@@ -3557,6 +4094,7 @@ app.post('/api/favorites/:trackId', requireAuth, async (req, res) => {
 
 const resetCatalogHandler = async (req, res) => {
   try {
+    await runDb('DELETE FROM review_comments');
     await runDb('DELETE FROM review_likes');
     await runDb('DELETE FROM playlist_tracks');
     await runDb('DELETE FROM favorites');
