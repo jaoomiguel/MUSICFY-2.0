@@ -14727,8 +14727,10 @@ button:not(:disabled):active:not(.home-featured-arrow):not(.profile-edit-btn),
 a[href]:active,
 [role="button"]:active,
 summary:active {
-  filter: brightness(.90);
-  transform: scale(.90);
+  filter: brightness(.96);
+  transform: scale(.97);
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.22, 0.8, 0.22, 1);
 }
 
 .profile-tabs button:not(:disabled):active {
@@ -16156,7 +16158,6 @@ button:hover:not(:disabled) {
   }
 }
 
-.artist-main-action,
 .chat-send-button,
 .chat-create-group-button,
 .listen-album-btn,
@@ -16169,7 +16170,6 @@ button:hover:not(:disabled) {
     0 8px 22px color-mix(in srgb, var(--secondary) 18%, transparent);
 }
 
-.artist-main-action:hover,
 .chat-send-button:hover:not(:disabled),
 .chat-create-group-button:hover:not(:disabled),
 .listen-album-btn:hover,
@@ -16187,8 +16187,7 @@ button:hover:not(:disabled) {
 .track-link-btn,
 .track-compact-btn,
 .track-action-icon,
-.playlist-visibility-badge,
-.artist-follow-count {
+.playlist-visibility-badge {
   border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
   color: var(--text);
   background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 12%, var(--glass-strong)), var(--glass-soft));
@@ -16211,7 +16210,6 @@ button:hover:not(:disabled) {
 .admin-section-tab,
 .explore-filter-label,
 .playlist-visibility-badge,
-.artist-follow-count,
 .release-view .stat-pill {
   border-color: color-mix(in srgb, var(--primary) 28%, var(--line));
   background: color-mix(in srgb, var(--primary) 9%, var(--glass-strong));
@@ -16274,7 +16272,6 @@ button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary) 9%, var(--glass-strong));
 }
 
-:root[data-theme="light"] .artist-main-action,
 :root[data-theme="light"] .chat-send-button,
 :root[data-theme="light"] .chat-create-group-button,
 :root[data-theme="light"] .listen-album-btn,
@@ -16288,7 +16285,6 @@ button:hover:not(:disabled) {
 :root[data-theme="light"] .track-compact-btn,
 :root[data-theme="light"] .track-action-icon,
 :root[data-theme="light"] .playlist-visibility-badge,
-:root[data-theme="light"] .artist-follow-count,
 :root[data-theme="light"] .genre-track .genre-pill,
 :root[data-theme="light"] .release-genre-tag,
 :root[data-theme="light"] .profile-tabs span,
@@ -16367,7 +16363,6 @@ button:hover:not(:disabled) {
 }
 
 .home-recent-release,
-.artist-detail-page .artist-release-row,
 .chat-shared-review {
   border-color: color-mix(in srgb, var(--release-accent, var(--review-accent, var(--artist-accent, var(--primary)))) 28%, var(--line));
   background: color-mix(
@@ -16378,7 +16373,6 @@ button:hover:not(:disabled) {
 }
 
 .home-recent-release:hover,
-.artist-detail-page .artist-release-row:hover,
 .chat-shared-review:hover {
   border-color: color-mix(in srgb, var(--release-accent, var(--review-accent, var(--artist-accent, var(--primary)))) 54%, var(--line));
   background: color-mix(
@@ -16449,7 +16443,6 @@ button:hover:not(:disabled) {
 :root[data-theme="light"] .home-review-card .home-review-release,
 :root[data-theme="light"] .profile-review-artwork,
 :root[data-theme="light"] .home-recent-release,
-:root[data-theme="light"] .artist-detail-page .artist-release-row,
 :root[data-theme="light"] .chat-shared-review {
   border-color: color-mix(in srgb, var(--release-accent, var(--review-accent, var(--artist-accent, var(--primary)))) 24%, var(--line));
   background: color-mix(
@@ -16460,7 +16453,6 @@ button:hover:not(:disabled) {
 }
 
 :root[data-theme="light"] .home-recent-release:hover,
-:root[data-theme="light"] .artist-detail-page .artist-release-row:hover,
 :root[data-theme="light"] .chat-shared-review:hover {
   border-color: color-mix(in srgb, var(--release-accent, var(--review-accent, var(--artist-accent, var(--primary)))) 54%, var(--line));
   background: color-mix(
@@ -16515,17 +16507,6 @@ button:hover:not(:disabled) {
   box-shadow: 0 10px 24px color-mix(in srgb, var(--release-accent, var(--primary)) 24%, transparent);
 }
 
-.artist-detail-page .artist-main-action {
-  border-color: color-mix(in srgb, var(--artist-accent, var(--primary)) 62%, var(--line));
-  background: linear-gradient(
-    125deg,
-    color-mix(in srgb, var(--artist-accent, var(--primary)) 82%, #fff),
-    var(--artist-accent, var(--primary))
-  );
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--artist-accent, var(--primary)) 20%, transparent);
-}
-
-.artist-detail-page .artist-main-action:hover,
 .artist-detail-page .follow-btn:hover:not(:disabled):not(.is-following) {
   border-color: color-mix(in srgb, var(--artist-accent, var(--primary)) 72%, transparent);
   background: linear-gradient(

@@ -5905,7 +5905,7 @@ function ReleaseDetailPage() {
         </div>
       )}
 
-      {isReviewModalOpen && canWrite && (
+      {isReviewModalOpen && canWrite && typeof document !== 'undefined' && createPortal(
         <div className="modal-backdrop review-backdrop" onClick={() => !isSubmittingReview && setIsReviewModalOpen(false)}>
           <div
             className="review-modal"
@@ -6076,7 +6076,8 @@ function ReleaseDetailPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <section className="subsection">
