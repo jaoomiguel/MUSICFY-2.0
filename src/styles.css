@@ -687,7 +687,7 @@ select option:checked {
 .side-dock-link:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.06);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .side-dock-link.is-active {
@@ -14728,8 +14728,8 @@ button:not(:disabled):active:not(.home-featured-arrow):not(.profile-edit-btn),
 a[href]:active,
 [role="button"]:active,
 summary:active {
-  filter: brightness(0.98);
-  transform: scale(0.98);
+  filter: brightness(.90);
+  transform: scale(.88);
 }
 
 .profile-tabs button:not(:disabled):active {
@@ -15490,36 +15490,42 @@ summary:active {
 }
 
 :root {
-  --bg: #071722;
-  --bg-alt: #102b3a;
-  --glass: rgba(20, 67, 78, 0.68);
-  --glass-strong: rgba(9, 35, 50, 0.92);
-  --glass-soft: rgba(120, 236, 226, 0.11);
-  --line: rgba(154, 236, 240, 0.22);
-  --text: #eafaff;
-  --muted: #a7c7d1;
-  --primary: #9af4e1;
-  --primary-strong: #59d8c6;
-  --secondary: #82d8ff;
-  --secondary-soft: #b7f1ff;
-  --success: #a0f1cf;
-  --success-soft: rgba(112, 228, 185, 0.14);
-  --success-border: rgba(131, 244, 202, 0.38);
+  --bg: #0d110d;
+  --bg-alt: #151a13;
+  --glass: rgba(35, 50, 33, 0.68);
+  --glass-strong: rgba(20, 30, 21, 0.92);
+  --glass-soft: rgba(154, 203, 129, 0.09);
+  --line: rgba(188, 210, 168, 0.17);
+  --text: #f3f5ed;
+  --muted: #b2b8a8;
+  --primary: #a5ddb2;
+  --primary-strong: #7bc58d;
+  --secondary: #b5ce83;
+  --secondary-soft: #e0d19a;
+  --aero-cta-start: #c8e3ae;
+  --aero-cta-mid: #8fca8b;
+  --aero-cta-end: #add39c;
+  --aero-cta-hover-start: #d5edb8;
+  --aero-cta-hover-mid: #9ed89a;
+  --aero-cta-hover-end: #badba4;
+  --success: #a0d9b2;
+  --success-soft: rgba(128, 190, 133, 0.14);
+  --success-border: rgba(157, 213, 159, 0.36);
   --page-background:
-    radial-gradient(ellipse at 12% 0%, rgba(37, 173, 174, 0.2), transparent 38rem),
-    radial-gradient(ellipse at 92% 10%, rgba(52, 141, 222, 0.2), transparent 42rem),
-    linear-gradient(165deg, #0b2531 0%, #0a1927 48%, #07131f 100%);
-  --panel-background: linear-gradient(145deg, rgba(28, 83, 91, 0.78), rgba(11, 40, 58, 0.9));
-  --panel-border: rgba(151, 238, 230, 0.24);
-  --control-background: rgba(187, 241, 245, 0.08);
-  --control-border: rgba(169, 231, 236, 0.22);
-  --control-hover: rgba(173, 244, 240, 0.15);
+    radial-gradient(ellipse at 12% 0%, rgba(105, 163, 106, 0.16), transparent 38rem),
+    radial-gradient(ellipse at 92% 10%, rgba(177, 161, 91, 0.07), transparent 42rem),
+    linear-gradient(165deg, #0d120d 0%, #151a14 48%, #0b100c 100%);
+  --panel-background: linear-gradient(145deg, rgba(36, 48, 32, 0.78), rgba(20, 29, 21, 0.9));
+  --panel-border: rgba(171, 201, 145, 0.19);
+  --control-background: rgba(225, 235, 213, 0.06);
+  --control-border: rgba(190, 207, 171, 0.18);
+  --control-hover: rgba(218, 234, 201, 0.1);
   --control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
-  --select-option-background: #123143;
-  --select-option-color: #eafaff;
-  --select-option-selected-background: #75d9cf;
-  --select-option-selected-color: #08232e;
-  --focus-ring: rgba(115, 239, 223, 0.48);
+  --select-option-background: #1a2118;
+  --select-option-color: #f3f5ed;
+  --select-option-selected-background: #a5ddb2;
+  --select-option-selected-color: #172119;
+  --focus-ring: rgba(165, 221, 178, 0.42);
   --shadow: 0 28px 80px rgba(2, 15, 27, 0.42);
   --shadow-soft: 0 18px 42px rgba(2, 20, 32, 0.25);
 }
@@ -15537,6 +15543,12 @@ summary:active {
   --primary-strong: #166c75;
   --secondary: #267fae;
   --secondary-soft: #3a91ad;
+  --aero-cta-start: #8ff5d7;
+  --aero-cta-mid: #72dbeb;
+  --aero-cta-end: #8ecaff;
+  --aero-cta-hover-start: #a5ffe9;
+  --aero-cta-hover-mid: #8ce9f4;
+  --aero-cta-hover-end: #a5d7ff;
   --success: #19704d;
   --success-soft: rgba(34, 142, 106, 0.1);
   --success-border: rgba(34, 142, 106, 0.3);
@@ -15723,7 +15735,7 @@ button:hover:not(:disabled) {
 .auth-submit {
   border-color: color-mix(in srgb, var(--primary) 65%, var(--secondary));
   color: #073345;
-  background: linear-gradient(125deg, #8ff5d7 0%, #72dbeb 54%, #8ecaff 100%);
+  background: linear-gradient(125deg, var(--aero-cta-start) 0%, var(--aero-cta-mid) 54%, var(--aero-cta-end) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.64),
     0 10px 24px color-mix(in srgb, var(--secondary) 22%, transparent);
@@ -15916,7 +15928,7 @@ button:hover:not(:disabled) {
 .genre-track .genre-pill.is-selected {
   border-color: color-mix(in srgb, var(--primary) 60%, var(--secondary));
   color: #073345;
-  background: linear-gradient(125deg, #8ff5d7, #72dbeb 58%, #8ecaff);
+  background: linear-gradient(125deg, var(--aero-cta-start), var(--aero-cta-mid) 58%, var(--aero-cta-end));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.65),
     0 8px 22px color-mix(in srgb, var(--secondary) 22%, transparent);
@@ -15995,7 +16007,7 @@ button:hover:not(:disabled) {
 .auth-toggle button.active {
   border-color: color-mix(in srgb, var(--primary) 52%, var(--secondary));
   color: #073345;
-  background: linear-gradient(125deg, #8ff5d7, #72dbeb 58%, #8ecaff);
+  background: linear-gradient(125deg, var(--aero-cta-start), var(--aero-cta-mid) 58%, var(--aero-cta-end));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.58),
     0 8px 22px color-mix(in srgb, var(--secondary) 18%, transparent);
@@ -16158,7 +16170,7 @@ button:hover:not(:disabled) {
 .release-view .primary-btn {
   border-color: color-mix(in srgb, var(--primary) 62%, var(--secondary));
   color: #073345;
-  background: linear-gradient(125deg, #8ff5d7, #72dbeb 58%, #8ecaff);
+  background: linear-gradient(125deg, var(--aero-cta-start), var(--aero-cta-mid) 58%, var(--aero-cta-end));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.62),
     0 8px 22px color-mix(in srgb, var(--secondary) 18%, transparent);
@@ -16171,7 +16183,7 @@ button:hover:not(:disabled) {
 .release-view .primary-btn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--secondary) 62%, var(--primary));
   color: #052d3d;
-  background: linear-gradient(125deg, #a5ffe9, #8ce9f4 58%, #a5d7ff);
+  background: linear-gradient(125deg, var(--aero-cta-hover-start), var(--aero-cta-hover-mid) 58%, var(--aero-cta-hover-end));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.74),
     0 12px 26px color-mix(in srgb, var(--secondary) 24%, transparent);
@@ -16298,7 +16310,7 @@ button:hover:not(:disabled) {
 :root[data-theme="light"] .admin-section-tab.is-active,
 :root[data-theme="light"] .auth-toggle button.active {
   color: #073345;
-  background: linear-gradient(125deg, #8ff5d7, #72dbeb 58%, #8ecaff);
+  background: linear-gradient(125deg, var(--aero-cta-start), var(--aero-cta-mid) 58%, var(--aero-cta-end));
 }
 
 @media (max-width: 700px) {
@@ -16322,7 +16334,7 @@ button:hover:not(:disabled) {
 }
 
 :root {
-  --aero-card-base: rgba(8, 21, 31, 0.78);
+  --aero-card-base: rgba(14, 20, 16, 0.78);
 }
 
 :root[data-theme="light"] {
@@ -16387,10 +16399,7 @@ button:hover:not(:disabled) {
 .artist-popular-releases,
 .artist-release-group {
   --aero-card-accent: var(--artist-accent, var(--primary));
-  background:
-    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--aero-card-accent) 16%, transparent), transparent 48%),
-    linear-gradient(145deg, color-mix(in srgb, var(--aero-card-accent) 8%, var(--aero-card-base)), var(--aero-card-base));
-  border-color: color-mix(in srgb, var(--aero-card-accent) 26%, var(--line));
+  border-color: color-mix(in srgb, var(--aero-card-accent) 22%, var(--line));
 }
 
 .release-view .track-item {
@@ -16474,10 +16483,7 @@ button:hover:not(:disabled) {
 :root[data-theme="light"] .artist-popular-releases,
 :root[data-theme="light"] .artist-release-group {
   --aero-card-accent: var(--artist-accent, var(--primary));
-  background:
-    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--aero-card-accent) 12%, transparent), transparent 52%),
-    linear-gradient(145deg, color-mix(in srgb, var(--aero-card-accent) 6%, var(--aero-card-base)), var(--aero-card-base));
-  border-color: color-mix(in srgb, var(--aero-card-accent) 24%, var(--line));
+  border-color: color-mix(in srgb, var(--aero-card-accent) 18%, var(--line));
 }
 
 :root[data-theme="light"] .release-view .track-item {
@@ -16488,4 +16494,89 @@ button:hover:not(:disabled) {
     color-mix(in srgb, var(--aero-card-accent) 8%, var(--aero-card-base)),
     color-mix(in srgb, var(--aero-card-accent) 3%, var(--aero-card-base))
   );
+}
+
+.release-view .primary-btn:hover:not(:disabled),
+.release-view .secondary-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--release-accent, var(--primary)) 68%, transparent);
+  color: #fff;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--release-accent, var(--primary)) 74%, #fff),
+    var(--release-accent, var(--primary))
+  );
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--release-accent, var(--primary)) 28%, transparent);
+}
+
+.release-view .track-link-btn:hover,
+.release-view .track-compact-btn:hover,
+.release-view .close-lyrics-btn:hover {
+  border-color: color-mix(in srgb, var(--release-accent, var(--primary)) 58%, var(--line));
+  background: color-mix(in srgb, var(--release-accent, var(--primary)) 17%, var(--glass-soft));
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--release-accent, var(--primary)) 12%, transparent);
+}
+
+.release-card .listen-album-btn:hover {
+  border-color: color-mix(in srgb, var(--release-accent, var(--primary)) 62%, transparent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--release-accent, var(--primary)) 48%, rgba(255, 255, 255, 0.2)),
+    color-mix(in srgb, var(--release-accent, var(--primary)) 24%, rgba(255, 255, 255, 0.08))
+  );
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--release-accent, var(--primary)) 24%, transparent);
+}
+
+.artist-detail-page .artist-main-action {
+  border-color: color-mix(in srgb, var(--artist-accent, var(--primary)) 62%, var(--line));
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--artist-accent, var(--primary)) 82%, #fff),
+    var(--artist-accent, var(--primary))
+  );
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--artist-accent, var(--primary)) 20%, transparent);
+}
+
+.artist-detail-page .artist-main-action:hover,
+.artist-detail-page .follow-btn:hover:not(:disabled):not(.is-following) {
+  border-color: color-mix(in srgb, var(--artist-accent, var(--primary)) 72%, transparent);
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--artist-accent, var(--primary)) 74%, #fff),
+    var(--artist-accent, var(--primary))
+  );
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--artist-accent, var(--primary)) 28%, transparent);
+}
+
+.artist-detail-page .follow-btn.is-following:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--artist-accent, var(--primary)) 58%, var(--line));
+  background: color-mix(in srgb, var(--artist-accent, var(--primary)) 18%, var(--glass-soft));
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .release-view .track-link-btn:hover,
+:root[data-theme="light"] .release-view .track-compact-btn:hover,
+:root[data-theme="light"] .release-view .close-lyrics-btn:hover {
+  border-color: color-mix(in srgb, var(--release-accent, var(--primary)) 58%, var(--line));
+  background: color-mix(in srgb, var(--release-accent, var(--primary)) 13%, var(--glass-soft));
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--release-accent, var(--primary)) 10%, transparent);
+}
+
+:root:not([data-theme="light"]) .login-pill {
+  background: linear-gradient(
+    125deg,
+    var(--aero-cta-start),
+    var(--aero-cta-mid) 58%,
+    var(--aero-cta-end)
+  );
+}
+
+.release-view .primary-btn {
+  border-color: color-mix(in srgb, var(--release-accent, var(--primary)) 62%, var(--line));
+  color: #fff;
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--release-accent, var(--primary)) 82%, #fff),
+    var(--release-accent, var(--primary))
+  );
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--release-accent, var(--primary)) 24%, transparent);
 }
