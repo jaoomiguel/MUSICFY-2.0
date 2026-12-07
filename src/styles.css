@@ -14729,7 +14729,7 @@ a[href]:active,
 [role="button"]:active,
 summary:active {
   filter: brightness(.90);
-  transform: scale(.88);
+  transform: scale(.90);
 }
 
 .profile-tabs button:not(:disabled):active {
