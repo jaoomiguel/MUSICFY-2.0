@@ -9367,7 +9367,7 @@ function AdminPage() {
         </form>
           </div>
 
-          <div className="admin-listing-panel glass-panel">
+          <div className="admin-listing-panel glass-panel catalog-admin-listing-panel">
             <div className="section-header compact"><h3>Artistas cadastrados <span className="admin-count">{filteredAdminArtists.length}/{artistList.length}</span></h3></div>
             <div className="listing-filters">
               <input
@@ -9382,7 +9382,7 @@ function AdminPage() {
                 {genreOptions.map((genre) => <option key={genre}>{genre}</option>)}
               </select>
             </div>
-            <div className="admin-list-grid">
+            <div className="admin-list-grid" role="region" aria-label="Artistas cadastrados" tabIndex={0}>
               {filteredAdminArtists.map((artist) => (
                 <div key={artist.id} className="admin-list-item">
                   <img src={artist.image_url || artist.banner_url || getArtistFallbackImage(artist)} onError={(event) => handleImageError(event, getArtistFallbackImage(artist))} alt="" />
@@ -9400,7 +9400,7 @@ function AdminPage() {
             </div>
           </div>
 
-          <div className="admin-listing-panel glass-panel">
+          <div className="admin-listing-panel glass-panel catalog-admin-listing-panel">
             <div className="section-header compact"><h3>Lançamentos cadastrados <span className="admin-count">{filteredAdminReleases.length}/{releaseList.length}</span></h3></div>
             <div className="listing-filters">
               <input
@@ -9417,7 +9417,7 @@ function AdminPage() {
                 <option>Single</option>
               </select>
             </div>
-            <div className="admin-list-grid">
+            <div className="admin-list-grid" role="region" aria-label="Lançamentos cadastrados" tabIndex={0}>
               {filteredAdminReleases.map((release) => (
                 <div key={release.id} className="admin-list-item">
                   <img src={release.cover_url || getReleaseFallbackImage(release)} onError={(event) => handleImageError(event, getReleaseFallbackImage(release))} alt="" />
