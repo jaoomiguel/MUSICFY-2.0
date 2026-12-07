@@ -2,6 +2,19 @@
 
 Musicfy 2.0 is a full-stack music discovery and social review platform inspired by Frutiger Aero design language. The app combines a React front end with an Express back end connected to TiDB Cloud, enabling artist catalog management, release browsing, user reviews, social interactions, and administrator tools.
 
+## Contents
+
+- [Architecture](#architecture)
+- [Features](#features)
+- [Local setup](#local-setup)
+- [Deploying to Render](#deploying-to-render)
+- [Admin account](#admin-account)
+- [Google login and password recovery](#google-login-and-password-recovery)
+- [Database notes](#database-notes)
+- [Build for production](#build-for-production)
+- [Project structure](#project-structure)
+- [Main API routes](#main-api-routes)
+
 ## Architecture
 
 - Front end: React + Vite
@@ -12,12 +25,10 @@ Musicfy 2.0 is a full-stack music discovery and social review platform inspired 
 
 This combination keeps the project lightweight while still providing a real persistent database, protected API routes, and a production-ready structure suitable for local deployment and further scaling.
 
-## Features implemented
+## Features
 
-- User registration and login
-- Role-based access control with ADMIN and USER roles
-- Artist and release catalog
-- Tracklists and media links
+- User registration, login, and role-based access control (`ADMIN` and `USER`)
+- Artist, release, and track catalog with media links
 - Review publishing and rating system; authors can edit or delete their own reviews from the home feed, release page, or profile
 - Optional per-track ratings can be submitted with album reviews on a 0–10 scale with one decimal place; track averages appear in release tracklists and each user's track ranking appears on their profile review
 - Review likes with live counts on release pages, profiles, and the social feed
@@ -32,10 +43,8 @@ This combination keeps the project lightweight while still providing a real pers
 - Artist follows and in-app notifications for new followers, review likes, and new releases from followed artists or pre-saved releases
 - User profile page with reviews, playlists, favorite tracks, and a playable favorite song on the profile banner when a YouTube video is linked in the catalog
 - Playlists with public detail pages, custom descriptions and covers, track add/remove/reordering, and owner-only edit/delete controls
-- Track favorites
-- Pre-save flow and notification model
+- Track favorites and release pre-saves
 - Admin dashboard for creating and editing artists and releases, with edit shortcuts on artist and release detail pages
-- Admin catalog forms can search MusicBrainz for artist details and release groups, then import release metadata, track titles, durations, and available Cover Art Archive artwork
 - Admin catalog forms can search MusicBrainz for artist details and release groups, then import release metadata, track titles, durations, and available Cover Art Archive artwork
 - Admin tools organized into catalog, homepage highlights, and moderation sections; profile suspensions are reversible and users can access their in-app notices
 - Admin can enable or disable manual approval for new profiles; disabling it automatically approves existing pending profiles
@@ -54,7 +63,9 @@ This combination keeps the project lightweight while still providing a real pers
 
 2. From the project root, install all front-end and back-end dependencies:
 
+   ```sh
    npm install
+   ```
 
 3. Create and configure the local environment file. In PowerShell:
 
@@ -68,17 +79,19 @@ This combination keeps the project lightweight while still providing a real pers
 
 4. Start the application in development mode:
 
+   ```sh
    npm run dev
+   ```
 
-This runs both the API and the Vite front-end dev server. On startup, the API applies `server/schema.sql` to the configured TiDB database and seeds demo content if the tables are empty. Production does not automatically add the three demo artists, so deleting the catalog there will not recreate them on the next restart.
+This starts the API and the Vite development server. The API applies `server/schema.sql` at startup. When the users table is empty, it creates the configured admin account and a demo account named `dayana`; remove or secure the demo account before making a production deployment available. Demo artists and releases are only added outside production when the catalog is empty.
 
 - Front end: http://localhost:5173
 - API: http://localhost:4000
 
 Useful commands:
 
-- `npm run build` — build the front end for production
-- `npm start` — start the API server and serve the production front end
+- `npm run build` — build the front end into `dist/`
+- `npm start` — start the API server; with `NODE_ENV=production` and an existing `dist/`, it also serves the front end
 
 ## Deploying to Render
 
@@ -104,7 +117,7 @@ If your computer cannot connect to TiDB, reset through Render instead: set `MUSI
 Both features are optional and require server environment variables. Set them in `.env` locally and in the Render service's Environment settings after deployment:
 
 - `APP_URL` — the public front-end origin, such as `http://localhost:5173` in development or your deployed Musicfy URL.
-- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` — create an OAuth 2.0 **Web application** client in Google Cloud Console. Add the exact value of `GOOGLE_REDIRECT_URI` (for example, `http://localhost:4000/api/auth/google/callback` locally, or `https://<seu-servico>.onrender.com/api/auth/google/callback` on Render) as an authorized redirect URI, and enable the Google Identity / OAuth consent screen for your project.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` — create an OAuth 2.0 **Web application** client in Google Cloud Console. Add the exact value of `GOOGLE_REDIRECT_URI` (for example, `http://localhost:4000/api/auth/google/callback` locally, or `https://<your-service>.onrender.com/api/auth/google/callback` on Render) as an authorized redirect URI, and configure the OAuth consent screen for your project.
 - `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM` — SMTP server, port (usually 587 or 465), and sender address. Set `SMTP_SECURE=true` only when your provider requires implicit TLS (normally port 465). If the provider requires authentication, also set `SMTP_USER` and `SMTP_PASS`. For Gmail SMTP, use an app password, not your Google account password.
 
 Restart/redeploy the server after changing environment variables. Password-reset links expire after 30 minutes and can only be used once. If SMTP is not configured, the recovery endpoint returns a configuration error rather than exposing a reset token.
@@ -116,8 +129,6 @@ The TiDB schema is defined in `server/schema.sql` using MySQL-compatible types a
 The relational catalog links artists to releases and releases (albums, EPs, or singles) to tracks. App-wide settings, including the manual profile approval choice, are persisted in `app_settings`. Artist, release, and track URLs are stored in `artist_links`, `release_links`, and `track_links`. Lyrics and translations are stored in `track_texts`, keyed by track, content type, and language code; use `und` when the language is unknown. The existing local SQLite database is not uploaded or copied to TiDB automatically; it remains untouched.
 
 In the admin panel, create an artist before creating a release, then select that artist from the catalog list. The API validates the selected artist ID against TiDB to prevent invalid release-to-artist links.
-
-The catalog forms can search MusicBrainz without an API key. Artist name and genre tags can be copied into an artist form; a release search can prefill its title, type, full release date when available, genres, track titles/durations, and Cover Art Archive URL. Review all imported data before saving: MusicBrainz does not supply the site's artist biography, artist images, lyrics, translations, or streaming links, and a complete release date or cover image may not be available. The integration identifies Musicfy in its MusicBrainz User-Agent and spaces requests to respect the service's rate limit.
 
 The catalog forms can search MusicBrainz without an API key. Artist name and genre tags can be copied into an artist form; a release search can prefill its title, type, full release date when available, genres, track titles/durations, and Cover Art Archive URL. Review all imported data before saving: MusicBrainz does not supply the site's artist biography, artist images, lyrics, translations, or streaming links, and a complete release date or cover image may not be available. The integration identifies Musicfy in its MusicBrainz User-Agent and spaces requests to respect the service's rate limit.
 
@@ -139,7 +150,7 @@ npm run db:import-sqlite-catalog -- --apply
 
 The command imports artists, genres, artist-genre relationships, releases, and tracks (including legacy lyrics, translations, and YouTube URLs). It reuses matching artist names, matches releases by artist/title/date, skips existing track numbers, and runs in a transaction. It does not import users or their passwords, reviews, playlists, favorites, notifications, or separate link/translation tables not present in the legacy SQLite database.
 
-User passwords are stored as bcrypt hashes. Reviews and their likes use `reviews` and `review_likes`; optional per-review track scores use `track_ratings`; track favorites use `favorites`. Playlists, playlist tracks, pre-saves, notifications, and featured releases are persisted in their corresponding tables. A new database is seeded with roles, the configured admin account, a demo user, artists, releases, and tracks.
+User passwords are stored as bcrypt hashes. Reviews and their likes use `reviews` and `review_likes`; optional per-review track scores use `track_ratings`; track favorites use `favorites`. Playlists, playlist tracks, pre-saves, notifications, and featured releases are persisted in their corresponding tables. See [Local setup](#local-setup) for details about which accounts and catalog data are created during initialization.
 
 User follow relationships are stored in `user_follows`, artist follows in `artist_follows`, and in-app notifications in `notifications`. The authenticated social page searches public profiles; user/artist follows and review likes require a signed-in user. Public profile pages include follower/following lists and social counts. Account settings let the signed-in user change their login email or password after confirming the current password; Google-linked accounts retain their provider link when the Musicfy email changes. Google-only users must first create a Musicfy password through password recovery. Notifications are polled while signed in and can be marked as read individually or all at once. Review GIFs are stored in `review_media`.
 
@@ -172,13 +183,24 @@ Social endpoints:
 
 ## Build for production
 
+```sh
 npm run build
+```
 
 To serve the built static front end with the API in production mode:
 
-PowerShell: `$env:NODE_ENV='production'; npm run start`
+PowerShell:
 
-macOS/Linux: `NODE_ENV=production npm run start`
+```powershell
+$env:NODE_ENV = 'production'
+npm start
+```
+
+macOS/Linux:
+
+```sh
+NODE_ENV=production npm start
+```
 
 ## Project structure
 
