@@ -375,7 +375,6 @@ const resolveApiAssetUrl = (value) => {
 };
 
 const AuthContext = createContext();
-const ShellAccentContext = createContext(() => {});
 const AlbumVideoPlayerContext = createContext(null);
 
 function useAuth() {
@@ -481,7 +480,6 @@ export default function App() {
 function AppContent({ theme, onToggleTheme }) {
   const { user } = useAuth();
   const { pathname } = useLocation();
-  const [shellAccent, setShellAccent] = useState('');
   const isAuthRoute = pathname === '/auth';
 
   useLayoutEffect(() => {
@@ -490,43 +488,38 @@ function AppContent({ theme, onToggleTheme }) {
 
   return (
     <AlbumVideoPlayerProvider>
-      <ShellAccentContext.Provider value={setShellAccent}>
-        <div
-          className={`app-shell${shellAccent ? ' has-shell-accent' : ''}${isAuthRoute ? ' is-auth-route' : ''}`}
-          style={shellAccent ? { '--shell-accent': shellAccent } : undefined}
-        >
-          <Navbar theme={theme} onToggleTheme={onToggleTheme} />
-          <div className={`app-layout${user?.is_suspended ? ' is-account-suspended' : ''}`}>
-            <Sidebar />
-            <main className="page-shell">
-              {user && !user.is_suspended && !isAccountApproved(user) && (
-                <div className="account-approval-notice" role="status">
-                  <strong>Conta em análise</strong>
-                  <span>
-                    Você pode navegar e ler o conteúdo. As interações serão liberadas após a aprovação da equipe administrativa; atualize a página depois de receber a confirmação.
-                  </span>
-                </div>
-              )}
-              <AccountAccessGate>
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/explore" element={<ExplorePage />} />
-                  <Route path="/artists" element={<ArtistsPage />} />
-                  <Route path="/social" element={<ProtectedRoute><SocialPage /></ProtectedRoute>} />
-                  <Route path="/chat" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
-                  <Route path="/community" element={<Navigate to="/social" replace />} />
-                  <Route path="/artists/:artistId" element={<ArtistDetailPage />} />
-                  <Route path="/releases/:releaseId" element={<ReleaseDetailPage />} />
-                  <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
-                  <Route path="/profile/:userId" element={<ProfilePage />} />
-                  <Route path="/auth" element={<AuthPage />} />
-                  <Route path="/admin" element={<ProtectedRoute admin><AdminPage /></ProtectedRoute>} />
-                </Routes>
-              </AccountAccessGate>
-            </main>
-          </div>
+      <div className={`app-shell${isAuthRoute ? ' is-auth-route' : ''}`}>
+        <Navbar theme={theme} onToggleTheme={onToggleTheme} />
+        <div className={`app-layout${user?.is_suspended ? ' is-account-suspended' : ''}`}>
+          <Sidebar />
+          <main className="page-shell">
+            {user && !user.is_suspended && !isAccountApproved(user) && (
+              <div className="account-approval-notice" role="status">
+                <strong>Conta em análise</strong>
+                <span>
+                  Você pode navegar e ler o conteúdo. As interações serão liberadas após a aprovação da equipe administrativa; atualize a página depois de receber a confirmação.
+                </span>
+              </div>
+            )}
+            <AccountAccessGate>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/explore" element={<ExplorePage />} />
+                <Route path="/artists" element={<ArtistsPage />} />
+                <Route path="/social" element={<ProtectedRoute><SocialPage /></ProtectedRoute>} />
+                <Route path="/chat" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
+                <Route path="/community" element={<Navigate to="/social" replace />} />
+                <Route path="/artists/:artistId" element={<ArtistDetailPage />} />
+                <Route path="/releases/:releaseId" element={<ReleaseDetailPage />} />
+                <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
+                <Route path="/profile/:userId" element={<ProfilePage />} />
+                <Route path="/auth" element={<AuthPage />} />
+                <Route path="/admin" element={<ProtectedRoute admin><AdminPage /></ProtectedRoute>} />
+              </Routes>
+            </AccountAccessGate>
+          </main>
         </div>
-      </ShellAccentContext.Provider>
+      </div>
     </AlbumVideoPlayerProvider>
   );
 }
@@ -4764,18 +4757,12 @@ function ChatPage() {
 function ArtistDetailPage() {
   const { artistId } = useParams();
   const { user } = useAuth();
-  const setShellAccent = useContext(ShellAccentContext);
   const [artistData, setArtistData] = useState(null);
   const artistBannerUrl = artistData?.artist?.banner_url || artistData?.artist?.image_url || '';
 
   useEffect(() => {
     api.get(`/artists/${artistId}`).then((res) => setArtistData(res.data)).catch(console.error);
   }, [artistId]);
-
-  useEffect(() => {
-    setShellAccent(artistData?.artist?.accent_color || '');
-    return () => setShellAccent('');
-  }, [artistData?.artist?.accent_color, setShellAccent]);
 
   if (!artistData) return <div className="loading-panel">Carregando artista…</div>;
 
@@ -5071,7 +5058,6 @@ function ReleaseDetailPage() {
   const { releaseId } = useParams();
   const { user } = useAuth();
   const { registerAlbum, selectTrack, minimizePlayer, currentTrack: globalCurrentTrack } = useContext(AlbumVideoPlayerContext);
-  const setShellAccent = useContext(ShellAccentContext);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [releaseInfo, setReleaseInfo] = useState(null);
@@ -5133,11 +5119,6 @@ function ReleaseDetailPage() {
     setMessage('');
     setIsReviewModalOpen(true);
   }, [releaseInfo, user]);
-
-  useEffect(() => {
-    setShellAccent(releaseAccent);
-    return () => setShellAccent('');
-  }, [releaseAccent, setShellAccent]);
 
   const load = async (isCurrent = () => true) => {
     setReleaseLoadError('');

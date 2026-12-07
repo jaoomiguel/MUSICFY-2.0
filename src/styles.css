@@ -147,15 +147,6 @@ button:focus-visible {
   padding: 24px 30px 80px;
 }
 
-.app-shell.has-shell-accent {
-  background: radial-gradient(
-    ellipse at 50% 0%,
-    color-mix(in srgb, var(--shell-accent) 24%, transparent),
-    transparent 46rem
-  );
-  background-repeat: no-repeat;
-}
-
 .glass-panel {
   background: var(--panel-background);
   border: 1px solid var(--panel-border);
@@ -11443,12 +11434,6 @@ body {
   background-size: cover;
 }
 
-/* 2. Garante que o brilho superior da página de artista/álbum não estique */
-.app-shell.has-shell-accent {
-  background-attachment: fixed;
-  background-size: 100% 100vh;
-}
-
 /* 3. Ajustes de contraste e transparência (Glass) no Modo Claro */
 :root[data-theme="light"] body {
   background-color: var(--bg);
@@ -15966,8 +15951,6 @@ button:hover:not(:disabled) {
 }
 
 .artist-about,
-.artist-popular-releases,
-.artist-release-group,
 .admin-form,
 .admin-listing-panel,
 .playlist-edit-form,
@@ -15985,8 +15968,6 @@ button:hover:not(:disabled) {
 }
 
 .artist-about,
-.artist-popular-releases,
-.artist-release-group,
 .admin-form,
 .admin-listing-panel,
 .playlist-edit-form,
@@ -16120,8 +16101,6 @@ button:hover:not(:disabled) {
 
 :root[data-theme="light"] .artist-card,
 :root[data-theme="light"] .artist-about,
-:root[data-theme="light"] .artist-popular-releases,
-:root[data-theme="light"] .artist-release-group,
 :root[data-theme="light"] .admin-form,
 :root[data-theme="light"] .admin-listing-panel,
 :root[data-theme="light"] .playlist-edit-form,
@@ -16409,9 +16388,7 @@ button:hover:not(:disabled) {
   );
 }
 
-.artist-about,
-.artist-popular-releases,
-.artist-release-group {
+.artist-about {
   --aero-card-accent: var(--artist-accent, var(--primary));
   border-color: color-mix(in srgb, var(--aero-card-accent) 22%, var(--line));
 }
@@ -16493,9 +16470,7 @@ button:hover:not(:disabled) {
   );
 }
 
-:root[data-theme="light"] .artist-about,
-:root[data-theme="light"] .artist-popular-releases,
-:root[data-theme="light"] .artist-release-group {
+:root[data-theme="light"] .artist-about {
   --aero-card-accent: var(--artist-accent, var(--primary));
   border-color: color-mix(in srgb, var(--aero-card-accent) 18%, var(--line));
 }
