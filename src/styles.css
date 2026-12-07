@@ -15490,44 +15490,44 @@ summary:active {
 }
 
 :root {
-  --bg: #0d110d;
-  --bg-alt: #151a13;
-  --glass: rgba(35, 50, 33, 0.68);
-  --glass-strong: rgba(20, 30, 21, 0.92);
-  --glass-soft: rgba(154, 203, 129, 0.09);
-  --line: rgba(188, 210, 168, 0.17);
-  --text: #f3f5ed;
-  --muted: #b2b8a8;
-  --primary: #a5ddb2;
-  --primary-strong: #7bc58d;
-  --secondary: #b5ce83;
-  --secondary-soft: #e0d19a;
-  --aero-cta-start: #c8e3ae;
-  --aero-cta-mid: #8fca8b;
-  --aero-cta-end: #add39c;
-  --aero-cta-hover-start: #d5edb8;
-  --aero-cta-hover-mid: #9ed89a;
-  --aero-cta-hover-end: #badba4;
-  --success: #a0d9b2;
-  --success-soft: rgba(128, 190, 133, 0.14);
-  --success-border: rgba(157, 213, 159, 0.36);
+  --bg: #08090a;
+  --bg-alt: #101214;
+  --glass: rgba(28, 33, 34, 0.68);
+  --glass-strong: rgba(15, 18, 20, 0.94);
+  --glass-soft: rgba(114, 197, 187, 0.07);
+  --line: rgba(169, 197, 191, 0.15);
+  --text: #f1f5f3;
+  --muted: #a8b3b0;
+  --primary: #8ed4c2;
+  --primary-strong: #69bcae;
+  --secondary: #83cbd2;
+  --secondary-soft: #a8d7d4;
+  --aero-cta-start: #b8e9dc;
+  --aero-cta-mid: #79cfc4;
+  --aero-cta-end: #a7dadd;
+  --aero-cta-hover-start: #c6f0e5;
+  --aero-cta-hover-mid: #8bdacf;
+  --aero-cta-hover-end: #b4e2e2;
+  --success: #92d9bb;
+  --success-soft: rgba(100, 190, 150, 0.13);
+  --success-border: rgba(144, 210, 177, 0.32);
   --page-background:
-    radial-gradient(ellipse at 12% 0%, rgba(105, 163, 106, 0.16), transparent 38rem),
-    radial-gradient(ellipse at 92% 10%, rgba(177, 161, 91, 0.07), transparent 42rem),
-    linear-gradient(165deg, #0d120d 0%, #151a14 48%, #0b100c 100%);
-  --panel-background: linear-gradient(145deg, rgba(36, 48, 32, 0.78), rgba(20, 29, 21, 0.9));
-  --panel-border: rgba(171, 201, 145, 0.19);
-  --control-background: rgba(225, 235, 213, 0.06);
-  --control-border: rgba(190, 207, 171, 0.18);
-  --control-hover: rgba(218, 234, 201, 0.1);
+    radial-gradient(ellipse at 12% 0%, rgba(76, 158, 148, 0.1), transparent 38rem),
+    radial-gradient(ellipse at 92% 10%, rgba(165, 181, 176, 0.035), transparent 42rem),
+    linear-gradient(165deg, #08090a 0%, #101214 48%, #08090a 100%);
+  --panel-background: linear-gradient(145deg, rgba(34, 40, 40, 0.76), rgba(17, 20, 22, 0.92));
+  --panel-border: rgba(142, 195, 184, 0.16);
+  --control-background: rgba(222, 238, 233, 0.05);
+  --control-border: rgba(170, 207, 200, 0.16);
+  --control-hover: rgba(220, 239, 234, 0.09);
   --control-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
-  --select-option-background: #1a2118;
-  --select-option-color: #f3f5ed;
-  --select-option-selected-background: #a5ddb2;
-  --select-option-selected-color: #172119;
-  --focus-ring: rgba(165, 221, 178, 0.42);
-  --shadow: 0 28px 80px rgba(2, 15, 27, 0.42);
-  --shadow-soft: 0 18px 42px rgba(2, 20, 32, 0.25);
+  --select-option-background: #171a1b;
+  --select-option-color: #f1f5f3;
+  --select-option-selected-background: #8ed4c2;
+  --select-option-selected-color: #12201d;
+  --focus-ring: rgba(142, 212, 194, 0.36);
+  --shadow: 0 28px 80px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 18px 42px rgba(0, 0, 0, 0.32);
 }
 
 :root[data-theme="light"] {
@@ -16334,7 +16334,7 @@ button:hover:not(:disabled) {
 }
 
 :root {
-  --aero-card-base: rgba(14, 20, 16, 0.78);
+  --aero-card-base: rgba(14, 17, 19, 0.82);
 }
 
 :root[data-theme="light"] {
