@@ -4858,7 +4858,7 @@ function ArtistDetailPage() {
             {featuredReleases.length > 0 && (
               <section className="artist-release-group">
                 <div className="artist-section-heading artist-release-group-heading">
-                  <h3>Participações</h3>
+                  <h3>Aparece em</h3>
                 </div>
                 <ReleaseCarousel releases={featuredReleases} showPresence />
               </section>
