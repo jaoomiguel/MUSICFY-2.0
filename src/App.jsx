@@ -4767,14 +4767,16 @@ function ArtistDetailPage() {
   if (!artistData) return <div className="loading-panel">Carregando artista…</div>;
 
   const artistReleases = artistData.releases || [];
+  const featuredReleases = artistReleases.filter((release) => Boolean(Number(release.is_featured_artist)));
+  const discographyReleases = artistReleases.filter((release) => !Boolean(Number(release.is_featured_artist)));
   const releaseTypeOf = (release) => String(release.release_type || '').trim().toLowerCase();
   const byReleaseDateDesc = (first, second) => (
     String(second.release_date || '').localeCompare(String(first.release_date || ''))
     || (Number(second.id) - Number(first.id))
   );
-  const albums = artistReleases.filter((release) => releaseTypeOf(release) === 'album').sort(byReleaseDateDesc);
-  const eps = artistReleases.filter((release) => releaseTypeOf(release) === 'ep').sort(byReleaseDateDesc);
-  const singles = artistReleases.filter((release) => releaseTypeOf(release) === 'single').sort(byReleaseDateDesc);
+  const albums = discographyReleases.filter((release) => releaseTypeOf(release) === 'album').sort(byReleaseDateDesc);
+  const eps = discographyReleases.filter((release) => releaseTypeOf(release) === 'ep').sort(byReleaseDateDesc);
+  const singles = discographyReleases.filter((release) => releaseTypeOf(release) === 'single').sort(byReleaseDateDesc);
   const popularAlbums = [...albums]
     .filter((release) => Number(release.review_count || 0) > 0)
     .sort((first, second) => (
@@ -4789,9 +4791,11 @@ function ArtistDetailPage() {
     { key: 'singles', title: 'Singles', releases: singles },
   ].filter((group) => group.releases.length > 0);
 
-  const accentStyle = artistData.artist.accent_color
-    ? { '--artist-accent': artistData.artist.accent_color }
-    : undefined;
+  const accentStyle = {
+    '--artist-accent': artistData.artist.accent_color || '#31b6c5',
+    '--artist-photo-size': `${Number(artistData.artist.photo_size) || 68}px`,
+    '--artist-banner-height': `${Number(artistData.artist.banner_height) || 340}px`,
+  };
 
   return (
     <div className="content-stack artist-detail-page" style={accentStyle}>
@@ -4851,6 +4855,14 @@ function ArtistDetailPage() {
                 <ReleaseCarousel releases={group.releases} />
               </section>
             ))}
+            {featuredReleases.length > 0 && (
+              <section className="artist-release-group">
+                <div className="artist-section-heading artist-release-group-heading">
+                  <h3>Participações</h3>
+                </div>
+                <ReleaseCarousel releases={featuredReleases} showPresence />
+              </section>
+            )}
           </div>
         ) : (
           <p className="artist-empty-state">Este artista ainda não tem lançamentos cadastrados.</p>
@@ -4866,7 +4878,7 @@ function ArtistDetailPage() {
   );
 }
 
-function ReleaseCard({ release, showListen = false, showRating = false }) {
+function ReleaseCard({ release, showListen = false, showRating = false, showPresence = false }) {
   const releaseArtistNames = [
     release.artist_name,
     ...(release.featured_artists || []).map((artist) => artist.name),
@@ -4886,6 +4898,7 @@ function ReleaseCard({ release, showListen = false, showRating = false }) {
         <h3>{release.title}</h3>
         <p>{releaseArtistNames.join(' feat. ') || 'Artista'}</p>
         <small>{formatDate(release.release_date) || 'Data não informada'}</small>
+        {showPresence && <small className="release-card-presence">Presente em: {release.title}</small>}
         {showRating && (
           <span className="release-card-rating" aria-label={hasRating ? `Média de nota ${Number(release.avg_rating).toFixed(1)}` : 'Sem avaliações'}>
             <span aria-hidden="true">★</span>
@@ -4946,7 +4959,7 @@ function PopularReleaseList({ releases }) {
   );
 }
 
-function ReleaseCarousel({ releases }) {
+function ReleaseCarousel({ releases, showPresence = false }) {
   const trackRef = useRef(null);
   const dragRef = useRef({ isDragging: false, didDrag: false, startX: 0, startScrollLeft: 0 });
   const [canScroll, setCanScroll] = useState(false);
@@ -5022,7 +5035,7 @@ function ReleaseCarousel({ releases }) {
         onScroll={updateCanScroll}
       >
         {releases.map((release) => (
-          <ReleaseCard key={release.id} release={release} showRating />
+          <ReleaseCard key={release.id} release={release} showRating showPresence={showPresence} />
         ))}
       </div>
       {canScroll && (
@@ -8097,7 +8110,7 @@ function AdminPage() {
   const [loadingMusicBrainzReleaseId, setLoadingMusicBrainzReleaseId] = useState('');
   const [loadingLyricsTrackIndexes, setLoadingLyricsTrackIndexes] = useState([]);
   const [lyricsTranslationSource, setLyricsTranslationSource] = useState('auto');
-  const [artistForm, setArtistForm] = useState({ name: '', bio: '', image_url: '', banner_url: '', genres: '', accent_color: '' });
+  const [artistForm, setArtistForm] = useState({ name: '', bio: '', image_url: '', banner_url: '', photo_size: 68, banner_height: 340, genres: '', accent_color: '' });
   const [releaseForm, setReleaseForm] = useState({
     title: '',
     artist_id: '',
@@ -8182,7 +8195,7 @@ function AdminPage() {
 
   const resetArtistForm = () => {
     setEditingArtistId(null);
-    setArtistForm({ name: '', bio: '', image_url: '', banner_url: '', genres: '', accent_color: '' });
+    setArtistForm({ name: '', bio: '', image_url: '', banner_url: '', photo_size: 68, banner_height: 340, genres: '', accent_color: '' });
     setMusicBrainzArtistResults([]);
   };
 
@@ -8292,6 +8305,8 @@ function AdminPage() {
     setAdminError('');
     const payload = {
       ...artistForm,
+      photo_size: Number(artistForm.photo_size),
+      banner_height: Number(artistForm.banner_height),
       genres: artistForm.genres.split(',').map((g) => g.trim()).filter(Boolean),
     };
 
@@ -8641,6 +8656,8 @@ function AdminPage() {
       bio: artist.bio || '',
       image_url: artist.image_url || '',
       banner_url: artist.banner_url || '',
+      photo_size: Number(artist.photo_size) || 68,
+      banner_height: Number(artist.banner_height) || 340,
       genres: artist.genre_names || artist.genre || '',
       accent_color: artist.accent_color || '',
     });
@@ -8991,6 +9008,38 @@ function AdminPage() {
               onImageUpload={uploadImage}
               onUploadStateChange={(uploading) => setArtistImageUploads((count) => count + (uploading ? 1 : -1))}
             />
+          </div>
+          <div className="artist-size-controls">
+            <label className="artist-size-control">
+              <span>
+                <strong>Tamanho da foto no perfil</strong>
+                <output>{artistForm.photo_size}px</output>
+              </span>
+              <input
+                type="range"
+                min="48"
+                max="160"
+                step="4"
+                value={artistForm.photo_size}
+                onChange={(e) => setArtistForm((current) => ({ ...current, photo_size: Number(e.target.value) }))}
+                aria-label="Tamanho da foto do artista no perfil"
+              />
+            </label>
+            <label className="artist-size-control">
+              <span>
+                <strong>Altura do banner</strong>
+                <output>{artistForm.banner_height}px</output>
+              </span>
+              <input
+                type="range"
+                min="240"
+                max="520"
+                step="10"
+                value={artistForm.banner_height}
+                onChange={(e) => setArtistForm((current) => ({ ...current, banner_height: Number(e.target.value) }))}
+                aria-label="Altura do banner do artista"
+              />
+            </label>
           </div>
           <input placeholder="Gêneros, separados por vírgula" value={artistForm.genres} onChange={(e) => setArtistForm({ ...artistForm, genres: e.target.value })} />
           <AccentPicker

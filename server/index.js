@@ -609,7 +609,9 @@ app.post('/api/admin/lyrics/translate', requireAuth, requireAdmin, async (req, r
     if (!Array.isArray(data) || !Array.isArray(data[0])) {
       throw new Error('Google Translate did not return translated text.');
     }
-    return data[0].map((part) => (typeof part?.[0] === 'string' ? part[0] : '')).join('');
+    const translation = data[0].map((part) => (typeof part?.[0] === 'string' ? part[0] : '')).join('').trim();
+    if (!translation) throw new Error('Google Translate returned an empty translation.');
+    return translation;
   };
 
   const translateMyMemoryChunk = async (chunk) => {
@@ -620,11 +622,42 @@ app.post('/api/admin/lyrics/translate', requireAuth, requireAdmin, async (req, r
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(data?.responseDetails || `MyMemory responded with HTTP ${response.status}.`);
+    if (Number(data?.responseStatus) !== 200) {
+      throw new Error(data?.responseDetails || `MyMemory returned status ${data?.responseStatus || 'unknown'}.`);
+    }
     if (data?.quotaFinished) throw new Error('MyMemory daily quota was reached.');
     const translation = typeof data?.responseData?.translatedText === 'string'
       ? data.responseData.translatedText.trim()
       : '';
     if (!translation) throw new Error('MyMemory did not return translated text.');
+    return translation;
+  };
+
+  const translateLibreTranslateChunk = async (chunk) => {
+    const baseUrl = process.env.LIBRETRANSLATE_URL?.trim().replace(/\/+$/, '');
+    if (!baseUrl) throw new Error('LIBRETRANSLATE_URL is not configured.');
+
+    const body = {
+      q: chunk,
+      source,
+      target: 'pt',
+      format: 'text',
+    };
+    if (process.env.LIBRETRANSLATE_API_KEY) body.api_key = process.env.LIBRETRANSLATE_API_KEY;
+
+    const response = await fetch(`${baseUrl}/translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.error || `LibreTranslate responded with HTTP ${response.status}.`);
+    }
+
+    const translation = typeof data?.translatedText === 'string' ? data.translatedText.trim() : '';
+    if (!translation) throw new Error('LibreTranslate did not return translated text.');
     return translation;
   };
 
@@ -638,16 +671,29 @@ app.post('/api/admin/lyrics/translate', requireAuth, requireAdmin, async (req, r
     }
   } catch (googleError) {
     console.error('Google Translate fallback attempt failed:', googleError.message);
-    usedProvider = 'MyMemory';
     translations.length = 0;
     try {
-      const memoryChunks = splitTranslationChunks(text, 450);
-      for (let index = 0; index < memoryChunks.length; index += 1) {
-        translations.push(await translateMyMemoryChunk(memoryChunks[index]));
+      if (!process.env.LIBRETRANSLATE_URL?.trim()) {
+        throw new Error('LIBRETRANSLATE_URL is not configured.');
       }
-    } catch (memoryError) {
-      console.error('MyMemory translation lookup failed:', memoryError.message);
-      return res.status(502).json({ error: 'Não foi possível traduzir a letra agora. Tente novamente em alguns minutos.' });
+      const libreChunks = splitTranslationChunks(text, 4000);
+      for (let index = 0; index < libreChunks.length; index += 1) {
+        translations.push(await translateLibreTranslateChunk(libreChunks[index]));
+      }
+      usedProvider = 'LibreTranslate';
+    } catch (libreError) {
+      console.error('LibreTranslate fallback attempt failed:', libreError.message);
+      translations.length = 0;
+      try {
+        const memoryChunks = splitTranslationChunks(text, 450);
+        for (let index = 0; index < memoryChunks.length; index += 1) {
+          translations.push(await translateMyMemoryChunk(memoryChunks[index]));
+        }
+        usedProvider = 'MyMemory';
+      } catch (memoryError) {
+        console.error('MyMemory translation lookup failed:', memoryError.message);
+        return res.status(502).json({ error: 'Não foi possível traduzir a letra agora. Tente novamente em alguns minutos.' });
+      }
     }
   }
 
@@ -707,6 +753,21 @@ async function initializeDatabase() {
     `, [tableName, columnName]);
     if (!column) {
       await execDb(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} VARCHAR(7) NULL`);
+    }
+  }
+
+  const artistImageSizeColumns = [
+    ['photo_size', 'INT UNSIGNED NOT NULL DEFAULT 68'],
+    ['banner_height', 'INT UNSIGNED NOT NULL DEFAULT 340'],
+  ];
+  for (const [columnName, definition] of artistImageSizeColumns) {
+    const column = await getDb(`
+      SELECT COLUMN_NAME
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'artists' AND COLUMN_NAME = ?
+    `, [columnName]);
+    if (!column) {
+      await execDb(`ALTER TABLE artists ADD COLUMN ${columnName} ${definition}`);
     }
   }
 
@@ -1554,6 +1615,7 @@ app.get('/api/artists/:id', async (req, res) => {
 
   const releases = await allDb(`
     SELECT r.*, a.name AS artist_name,
+      CASE WHEN r.artist_id = ? THEN 0 ELSE 1 END AS is_featured_artist,
       rv.avg_rating, COALESCE(rv.review_count, 0) AS review_count
     FROM releases r
     JOIN artists a ON a.id = r.artist_id
@@ -1566,8 +1628,14 @@ app.get('/api/artists/:id', async (req, res) => {
     ) rv ON rv.release_id = r.id
     WHERE r.artist_id = ?
       OR EXISTS (SELECT 1 FROM release_artists ra WHERE ra.release_id = r.id AND ra.artist_id = ?)
+      OR EXISTS (
+        SELECT 1
+        FROM tracks t
+        JOIN track_featured_artists tfa ON tfa.track_id = t.id
+        WHERE t.release_id = r.id AND tfa.artist_id = ?
+      )
     ORDER BY r.release_date DESC
-  `, [req.params.id, req.params.id]);
+  `, [req.params.id, req.params.id, req.params.id, req.params.id]);
 
   return res.json({ artist, genres: genres.map((g) => g.name), releases: await attachReleaseArtists(releases) });
 });
@@ -1721,14 +1789,20 @@ app.get('/api/admin/musicbrainz/releases/:id', requireAuth, requireAdmin, async 
 
 app.post('/api/artists', requireAuth, requireAdmin, async (req, res) => {
   const { name, bio, image_url, banner_url, genres = [], accent_color } = req.body;
+  const photoSize = Number(req.body.photo_size ?? 68);
+  const bannerHeight = Number(req.body.banner_height ?? 340);
   if (!name) return res.status(400).json({ error: 'Artist name is required.' });
   if (!isValidImageUrl(image_url) || !isValidImageUrl(banner_url)) {
     return res.status(400).json({ error: 'Use a valid image URL with at most 512 characters, or upload an image file.' });
   }
+  if (!Number.isInteger(photoSize) || photoSize < 48 || photoSize > 160
+    || !Number.isInteger(bannerHeight) || bannerHeight < 240 || bannerHeight > 520) {
+    return res.status(400).json({ error: 'O tamanho da foto deve estar entre 48 e 160 px e a altura do banner entre 240 e 520 px.' });
+  }
 
   const artist = await runDb(
-    `INSERT INTO artists (name, bio, image_url, banner_url, genre, accent_color) VALUES (?, ?, ?, ?, ?, ?)`,
-    [name, bio || '', image_url || '', banner_url || '', genres[0] || '', normalizeAccentColor(accent_color)]
+    `INSERT INTO artists (name, bio, image_url, banner_url, photo_size, banner_height, genre, accent_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [name, bio || '', image_url || '', banner_url || '', photoSize, bannerHeight, genres[0] || '', normalizeAccentColor(accent_color)]
   );
 
   for (const genreName of genres) {
@@ -1744,6 +1818,8 @@ app.post('/api/artists', requireAuth, requireAdmin, async (req, res) => {
 app.put('/api/artists/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { name, bio, image_url, banner_url, genres = [], accent_color } = req.body;
+  const photoSize = Number(req.body.photo_size ?? 68);
+  const bannerHeight = Number(req.body.banner_height ?? 340);
 
   const existingArtist = await getDb('SELECT id FROM artists WHERE id = ?', [id]);
   if (!existingArtist) return res.status(404).json({ error: 'Artist not found.' });
@@ -1751,10 +1827,14 @@ app.put('/api/artists/:id', requireAuth, requireAdmin, async (req, res) => {
   if (!isValidImageUrl(image_url) || !isValidImageUrl(banner_url)) {
     return res.status(400).json({ error: 'Use a valid image URL with at most 512 characters, or upload an image file.' });
   }
+  if (!Number.isInteger(photoSize) || photoSize < 48 || photoSize > 160
+    || !Number.isInteger(bannerHeight) || bannerHeight < 240 || bannerHeight > 520) {
+    return res.status(400).json({ error: 'O tamanho da foto deve estar entre 48 e 160 px e a altura do banner entre 240 e 520 px.' });
+  }
 
   await runDb(
-    `UPDATE artists SET name = ?, bio = ?, image_url = ?, banner_url = ?, genre = ?, accent_color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    [name, bio || '', image_url || '', banner_url || '', genres[0] || '', normalizeAccentColor(accent_color), id]
+    `UPDATE artists SET name = ?, bio = ?, image_url = ?, banner_url = ?, photo_size = ?, banner_height = ?, genre = ?, accent_color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [name, bio || '', image_url || '', banner_url || '', photoSize, bannerHeight, genres[0] || '', normalizeAccentColor(accent_color), id]
   );
 
   await runDb('DELETE FROM artist_genres WHERE artist_id = ?', [id]);

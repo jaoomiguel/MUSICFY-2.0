@@ -122,6 +122,10 @@ Both features are optional and require server environment variables. Set them in
 
 Restart/redeploy the server after changing environment variables. Password-reset links expire after 30 minutes and can only be used once. If SMTP is not configured, the recovery endpoint returns a configuration error rather than exposing a reset token.
 
+## Lyrics translation
+
+The admin lyric translator tries Google Translate first, then LibreTranslate and MyMemory if a provider fails. LibreTranslate is optional; configure `LIBRETRANSLATE_URL` and, when required by the service, `LIBRETRANSLATE_API_KEY`. The public `libretranslate.com` service requires an API key.
+
 ## Database notes
 
 The TiDB schema is defined in `server/schema.sql` using MySQL-compatible types and syntax. The API applies it to the database named by `TIDB_DATABASE` at startup. The database must already exist in TiDB Cloud. Connection settings are read from `.env`; the server fails with a configuration error if required `TIDB_*` values are missing.
